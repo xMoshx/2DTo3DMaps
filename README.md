@@ -26,14 +26,19 @@ No 3D modelling and no engine needed: it is a command line tool in Python. You h
 
 ## Try the samples
 
-You need Python 3.12 or later, on Windows or Linux (each is checked with 3.12 and 3.14). From this folder:
+You need [Python](https://www.python.org/downloads/) 3.12 or later, on Windows or Linux (each is checked with 3.12 and 3.14). In a terminal:
 
 ```
-pip install -r requirements.txt
+git clone https://github.com/xMoshx/2DTo3DMaps.git
+cd 2DTo3DMaps
+python -m pip install -r requirements.txt
 cd samples
 python .. bake
 python .. preview Props/oak.aseprite
 ```
+
+No git? Download the ZIP (**Code**, then **Download ZIP**), unpack it, and start from the third line in its folder. The first bake
+checks the tool itself too, so give it half a minute.
 
 The last line writes `samples/.2DTo3DMaps/preview/sun_oak.gif`: the oak under a day's sun. Open a sample in Aseprite to see its marks: the hidden layers.
 
@@ -49,10 +54,10 @@ The last line writes `samples/.2DTo3DMaps/preview/sun_oak.gif`: the oak under a 
 
 ## Use it on your own art
 
-1. Put this folder in your project's folder, beside your art, as `2DTo3DMaps`, and install its libraries:
+1. Put this folder in your project's folder, beside your art, as `2DTo3DMaps` (a ZIP unpacks as `2DTo3DMaps-main`: rename it), and install its libraries:
 
    ```
-   pip install -r 2DTo3DMaps/requirements.txt
+   python -m pip install -r 2DTo3DMaps/requirements.txt
    ```
 
 2. In the project's folder write `2DTo3DMaps.json`. This one says "every sheet under `Art` is a prop", and asks for
@@ -80,7 +85,14 @@ The last line writes `samples/.2DTo3DMaps/preview/sun_oak.gif`: the oak under a 
 
    It writes `.2DTo3DMaps/preview/sun_oak.gif`.
 
-5. Not the shape you meant? Mark it: **[docs/MARKS.md](docs/MARKS.md)** has a recipe for most things (a crate, a tree, a barrel, a campfire).
+5. A character is no prop: it is as round as a body, and stands where its feet are. Name its folder under `actors`, with the sheets
+   that show it standing still, and give each of its sheets a slice called `ground` whose bottom edge is where the feet stand:
+
+   ```json
+   { "sheets": ["Art/Props"], "actors": { "Art/Hero": "*_idle.aseprite" }, "export": ["color", "normal", "depth", "glow", "solid"] }
+   ```
+
+6. Not the shape you meant? Mark it: **[docs/MARKS.md](docs/MARKS.md)** has a recipe for most things (a crate, a tree, a barrel, a campfire).
 
 ## What you get
 

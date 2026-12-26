@@ -41,7 +41,7 @@ def find():
             if (folder / NAME).is_file():
                 return str(folder / NAME)
     raise SystemExit(f"no {NAME} in {pathlib.Path.cwd()} or above it: write one in your project's folder, "
-                     f"for example {{ \"sheets\": [\"Art\"] }} (config.py lists its keys)")
+                     f"for example {{ \"sheets\": [\"Art\"] }} (2DTo3DMaps/src/config.py lists its keys)")
 
 
 def load(file):

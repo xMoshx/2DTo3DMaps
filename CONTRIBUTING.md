@@ -19,7 +19,7 @@ If a shape looks wrong, read [When it looks wrong](docs/MARKS.md#when-it-looks-w
 ```
 git clone https://github.com/xMoshx/2DTo3DMaps.git
 cd 2DTo3DMaps
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python . test
 ```
 

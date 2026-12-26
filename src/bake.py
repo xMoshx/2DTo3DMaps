@@ -3,6 +3,7 @@
     python 2DTo3DMaps bake                      # every stale sheet the settings name (config.py)
     python 2DTo3DMaps bake Art/Props/Trees      # only these folders (from the settings' own, or absolute)
     python 2DTo3DMaps bake --force ...          # stale or not
+    python 2DTo3DMaps bake --verbose ...        # with every step of each solve, as `marks` prints it
     python 2DTo3DMaps bake --status out.txt     # for an editor to show, one '<kind><TAB>sheet<TAB>text' a row:
                                         #   ok, failed (with why), line (what the solve made, when it changed),
                                         #   error / warning (the artist's marks: check_marks), lint (an --audit miss)
@@ -301,6 +302,9 @@ def body_plane(path):
     if not found:
         raise ValueError(f"no sheet shows this actor standing ({at}): its feet say where its body stands")
     stamp.depend(at)
+    for f in found:
+        if aseprite.ground(f) is None:
+            raise ValueError(f"{config.rel(f)} has no slice named `ground`: a character needs one, its bottom edge where the feet stand")
     return float(np.median([d for f in found for d in feet_depths(aseprite.read_aseprite(f), aseprite.ground(f))]))
 
 
@@ -678,10 +682,10 @@ def bake_one(job):
     return [(status, config.rel(path), why.replace("\n", " | "))] + status_rows(config.rel(path), made, old.get("made"), says), log.getvalue()
 
 
-def run(roots=(), force=False, audit=0):
+def run(roots=(), force=False, audit=0, verbose=False):
     """Bakes every stale sheet under roots (none: every one the settings name) -> [(status, sheet, why)]. A sheet is stale when its stamp's digests
     no longer match (stamp.digest over the dependencies its last solve and bake recorded). audit: rebake that many
-    fresh sheets too, and report each that comes out different as lint: a dependency its stamp missed."""
+    fresh sheets too, and report each that comes out different as lint: a dependency its stamp missed. verbose: print what each solve noticed."""
     import random
     todo, fresh = [], []
     for path in sheets(roots):
@@ -697,7 +701,7 @@ def run(roots=(), force=False, audit=0):
             todo.append((path, old, resolve))
         else:
             fresh.append(path)
-    print(f"{len(todo)} stale sheets")
+    print(f"{len(todo)} sheet{'s' * (len(todo) != 1)} to bake" if todo else "every sheet is up to date", flush=True)
 
     outcome = []
     workers = min(len(todo), os.cpu_count() or 1)
@@ -707,8 +711,9 @@ def run(roots=(), force=False, audit=0):
     else:
         done = map(bake_one, todo)
     for i, ((path, _, _), (rows, log)) in enumerate(zip(todo, done)):
-        print(f"[{i + 1}/{len(todo)}] {config.rel(path)}")
-        print(log, end="")
+        print(f"[{i + 1}/{len(todo)}] {config.rel(path)}", flush=True)
+        if verbose:
+            print(log, end="")
         outcome += rows
     for path in fresh:                                                 # their messages repeat until fixed
         outcome += status_rows(config.rel(path), None, None, stamped_messages(read_stamp(path)))
@@ -837,6 +842,7 @@ def self_check():
     passed = config.cache("checked")
     if os.path.exists(passed) and open(passed).read() == seen.hexdigest():
         return
+    print("checking itself first (once for each version)", flush=True)
     demo()
     for name in DEMOS:
         importlib.import_module(name).demo()
@@ -850,17 +856,22 @@ def main():
     ap.add_argument("--force", action="store_true", help="bake every sheet, stale or not")
     ap.add_argument("--status", metavar="TXT", help="write each sheet's outcome to TXT")
     ap.add_argument("--audit", metavar="N", type=int, default=0, help="also rebake N random fresh sheets, report any that differ")
+    ap.add_argument("--verbose", action="store_true", help="print every step of each solve")
     args = ap.parse_args()
     self_check()
-    outcome = run(args.roots, args.force, args.audit)
+    outcome = run(args.roots, args.force, args.audit, args.verbose)
     if args.status:
         with open(args.status, "w", encoding="utf-8") as f:
             f.writelines("\t".join(row) + "\n" for row in outcome)
     failed, baked = [r for r in outcome if r[0] == "failed"], [r for r in outcome if r[0] in ("ok", "failed")]
     for kind, sheet, text in outcome:
-        if kind in ("line", "error", "warning"):
-            print(f"{kind}\t{sheet}: {text}")
-    print(f"baked {len(baked) - len(failed)} of {len(baked)} sheets")
+        name = os.path.splitext(sheet)[0]
+        if kind == "line":
+            print(f"{name}: {text}")
+        elif kind != "ok":                                             # a solve's failure names its sheet itself
+            print(f"{kind}: {sheet}: {text.removeprefix(name + ': ').replace('ValueError: ', '')}")
+    if baked:
+        print(f"baked {len(baked) - len(failed)} of {len(baked)} sheets")
     if failed:
         sys.exit(1)
 

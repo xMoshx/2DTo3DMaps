@@ -32,6 +32,10 @@ def test():
 
 
 def main():
+    if sys.version_info < (3, 12):
+        raise SystemExit("2DTo3DMaps needs Python 3.12 or later, and this is %d.%d" % sys.version_info[:2])
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="backslashreplace")                           # a path this console cannot show is no reason to stop
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if command not in COMMANDS and command != "test":
         print(__doc__.strip())
@@ -45,4 +49,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ModuleNotFoundError as e:
+        if e.name not in ("numpy", "scipy", "PIL"):
+            raise
+        raise SystemExit(f"a library is missing ({e.name}): \"{sys.executable}\" -m pip install -r \"{os.path.join(HERE, 'requirements.txt')}\"")

@@ -192,13 +192,15 @@ name the part, frame and pixels, and repeat until fixed. "2DTo3DMaps fault, not 
 blue, `log` cyan, `facet` white, `branches` brown, smoke green, lump purple, lump hung on something pink, `foot` light green, `dome` orange); which
 of it no mark said; what casts, seen from the side; the normals, on disk and new; both under three suns. Lint: **E** fix, **W** fix or know why, **I** info.
 
+`bake --verbose` prints every step of each solve, as `marks` does for one sheet.
+
 Keep `Faces~/` and `Maps~/`, stamps included, in version control with the sheet.
 
 ### A new sheet
 
 1. Paint it, its form shaded from one light above the ground (top-left) inside each material's ramp: that shading becomes the normals'
    detail. Add a `ground` slice whose bottom edge is the ground line.
-2. Run `--check` and look at the second row. Paint with no mark is a lump. Where that is wrong, paint the mark on a hidden layer, on every
+2. Run `python 2DTo3DMaps marks <sheet>` and look at the picture's second row. Paint with no mark is a lump. Where that is wrong, paint the mark on a hidden layer, on every
    frame, one colour per object.
 3. Repeat until it shows no **E**, and every **W** is fixed or has a reason.
 4. Bake, then look at it under the moving sun.
