@@ -115,7 +115,7 @@ Every path is from the folder of `2DTo3DMaps.json`, or absolute. `python 2DTo3DM
 
 ```
 python 2DTo3DMaps bake                          # every sheet that changed
-python 2DTo3DMaps bake Art/Props                # only these folders
+python 2DTo3DMaps bake Art/Props                # only these folders, or sheets
 python 2DTo3DMaps bake --force                  # changed or not
 python 2DTo3DMaps preview Art/oak.aseprite      # a gif: the sheet under a moving sun; name several to stand them side by side
 python 2DTo3DMaps marks Art/oak.aseprite        # a picture of what solved each pixel, and what is wrong with the marks
@@ -127,7 +127,8 @@ folder or above it, else in or above its own folder, or the one the `TO3DMAPS_CO
 the bake and is named.
 
 What 2DTo3DMaps keeps for itself (previews, its last self-check) is in `.2DTo3DMaps/` beside the settings, and git ignores it. Keep
-`Maps~/` and `Faces~/` in version control with the sheets: they are how it knows what changed.
+`Maps~/` and `Faces~/` in version control with the sheets: they are how it knows what changed. People who share a project should have the
+same versions of Python and the three libraries (`requirements.txt` names the ones used here): with others, every sheet bakes again.
 
 ## Limits
 

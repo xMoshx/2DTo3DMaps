@@ -1,7 +1,7 @@
 """The bake: every sheet's final lighting maps, in canvas space, for any engine to place.
 
     python 2DTo3DMaps bake                      # every stale sheet the settings name (config.py)
-    python 2DTo3DMaps bake Art/Props/Trees      # only these folders (from the settings' own, or absolute)
+    python 2DTo3DMaps bake Art/Props/Trees      # only these folders or sheets (from the settings' own folder, or absolute)
     python 2DTo3DMaps bake --force ...          # stale or not
     python 2DTo3DMaps bake --verbose ...        # with every step of each solve, as `marks` prints it
     python 2DTo3DMaps bake --status out.txt     # for an editor to show, one '<kind><TAB>sheet<TAB>text' a row:
@@ -304,7 +304,7 @@ def body_plane(path):
     stamp.depend(at)
     for f in found:
         if aseprite.ground(f) is None:
-            raise ValueError(f"{config.rel(f)} has no slice named `ground`: a character needs one, its bottom edge where the feet stand")
+            raise ValueError(f"no slice named `ground` in {config.rel(f)}: a character needs one, its bottom edge where the feet stand")
     return float(np.median([d for f in found for d in feet_depths(aseprite.read_aseprite(f), aseprite.ground(f))]))
 
 
@@ -344,12 +344,16 @@ MAPS = ("_normal", "_depth", "_body", "_emission", "_height", "_tones")
 
 
 def sheets(roots=()):
-    """Every sheet the settings name (config.kind), or those of them under roots (absolute paths): .aseprite and .png, minus
+    """Every sheet the settings name (config.kind), or those of them under roots (folders or sheets, from the settings' folder or absolute): .aseprite and .png, minus
     maps and the exports of a tile atlas's colour or a texture (a .png beside its .aseprite: colour(),
     texture())."""
     found = []
-    for root in roots or config.folders():
-        for path in config.files(os.path.join(root, "**", "*.*")):
+    for root in roots:
+        if not os.path.exists(os.path.join(config.ROOT, root)):
+            raise SystemExit(f"no {root} in {config.ROOT}")
+    named = [glob.escape(r) if os.path.isfile(os.path.join(config.ROOT, r)) else os.path.join(glob.escape(r), "**", "*.*") for r in roots]
+    for pattern in named or [os.path.join(folder, "**", "*.*") for folder in config.folders()]:
+        for path in config.files(pattern):
             if not path.endswith((".aseprite", ".png")) or config.kind(path) is None \
                     or sheet_name(path).endswith(MAPS) \
                     or path.endswith(".png") and os.path.exists(path[:-4] + ".aseprite"):
@@ -701,7 +705,7 @@ def run(roots=(), force=False, audit=0, verbose=False):
             todo.append((path, old, resolve))
         else:
             fresh.append(path)
-    print(f"{len(todo)} sheet{'s' * (len(todo) != 1)} to bake" if todo else "every sheet is up to date", flush=True)
+    print(f"{len(todo)} sheet{'s' * (len(todo) != 1)} to bake" if todo else "every sheet is up to date" if fresh else "no sheets here: the settings name none", flush=True)
 
     outcome = []
     workers = min(len(todo), os.cpu_count() or 1)
@@ -852,7 +856,7 @@ def self_check():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("roots", nargs="*", help="folders of sheets, from the settings' own (default: every one they name)")
+    ap.add_argument("roots", nargs="*", help="folders of sheets, or sheets, from the settings' own folder (default: every one they name)")
     ap.add_argument("--force", action="store_true", help="bake every sheet, stale or not")
     ap.add_argument("--status", metavar="TXT", help="write each sheet's outcome to TXT")
     ap.add_argument("--audit", metavar="N", type=int, default=0, help="also rebake N random fresh sheets, report any that differ")
