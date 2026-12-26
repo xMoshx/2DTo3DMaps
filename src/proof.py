@@ -7,8 +7,8 @@ behind yet, where a formula still writes the maps.
 
 side() draws the same matter as you would see it from the side: the picture to judge a solid by (infer_faces.py's `side` row).
 
-    python proof.py                          # demo(): the self-check
-    python proof.py <folder or sheet> ...    # every prop there: what the check measures, and the bare paint by what solved it
+    python src/proof.py                          # demo(): the self-check
+    python src/proof.py <folder or sheet> ...    # every prop there: what the check measures, and the bare paint by what solved it
 """
 
 import numpy as np

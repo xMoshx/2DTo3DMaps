@@ -1,7 +1,7 @@
 """Checks a sheet's written maps against its paint, every pixel. Read-only, it only reports.
 
-    python check_maps.py                  # every sheet the settings name (config.py)
-    python check_maps.py Art/Props/Lab    # only these folders
+    python 2DTo3DMaps check                  # every sheet the settings name (config.py)
+    python 2DTo3DMaps check Art/Props/Lab    # only these folders
 
 bake.py runs it on every sheet it bakes; a failure leaves the sheet unstamped. The rules, per part and frame:
     layout   every Faces~ and Maps~ strip is one canvas per frame, each the sheet's size

@@ -1,9 +1,9 @@
 """Face maps from the paint: no 3D model, no per-sprite code.
 
-    python infer_faces.py Art/Props/bush.aseprite --check     # .2DTo3DMaps/preview/infer_bush.png + the lint (check_faces.py)
-    python infer_faces.py Art/Props/bush.aseprite --write     # also write Faces~/bush.png + bush_back.png, as a bake does
-    python infer_faces.py --all --check --diff <old>.npz --snapshot <new>.npz
-    python infer_faces.py --all --review                      # .2DTo3DMaps/preview/review/<folder>.png + REVIEW.md
+    python 2DTo3DMaps marks Art/Props/bush.aseprite             # .2DTo3DMaps/preview/infer_bush.png + the lint (check_faces.py)
+    python 2DTo3DMaps marks Art/Props/bush.aseprite --write     # also write Faces~/bush.png + bush_back.png, as a bake does
+    python 2DTo3DMaps marks --all --diff <old>.npz --snapshot <new>.npz
+    python 2DTo3DMaps marks --all --review                      # .2DTo3DMaps/preview/review/<folder>.png + REVIEW.md
 
 A sheet's path is from the settings' folder (config.ROOT) or absolute; several may be given.
 

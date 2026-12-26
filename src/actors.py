@@ -14,11 +14,11 @@ import os
 import numpy as np
 from scipy import ndimage
 
+import config
 import detail
 import shapes
 import solve
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 
 # How far a character's light leans toward the viewer, in lengths of its normal (picture()): a face stands upright, so a sun overhead
 # would leave it dark. One number for every character; it moves no shadow.
@@ -164,12 +164,12 @@ def palette_of(gpl):
 
 @functools.lru_cache(maxsize=None)
 def height_palette():
-    return palette_of(open(os.path.join(HERE, "height.gpl"), encoding="utf-8").read())
+    return palette_of(open(os.path.join(config.PALETTES, "height.gpl"), encoding="utf-8").read())
 
 
 def depth_palette():
     """depth.gpl: (r, g, b) -> north px."""
-    return palette_of(open(os.path.join(HERE, "depth.gpl"), encoding="utf-8").read())
+    return palette_of(open(os.path.join(config.PALETTES, "depth.gpl"), encoding="utf-8").read())
 
 
 def demo():

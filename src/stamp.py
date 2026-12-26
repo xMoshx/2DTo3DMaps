@@ -3,13 +3,13 @@
 A Recorder, open while one sheet is solved or baked, collects its dependencies:
     fn:<file>:<name>       a 2DTo3DMaps function that ran (a nested function or lambda counts as its top-level def)
     const:<file>:<NAME>    a 2DTo3DMaps module constant a function that ran names in its source (a default too)
-    file:<path>            a file of 2DTo3DMaps' own the code read (palettes), from this folder
+    file:<path>            a file of 2DTo3DMaps' own the code read (palettes), from its folder
     art:<glob>             other sheets the code read (depend(); an actor's standing ones), from the settings' folder: names and bytes
 digest() hashes the sheet, and what the settings make of it (config.kind, config.standing), with today's value of each
 (a function's source, a constant's value, a file's bytes; "missing" for one that is gone) and the tools' versions (Python, numpy, scipy, Pillow). The stamp keeps
 the names and the digest, so a change to code a sheet never ran leaves it fresh, and a renamed or deleted function
 it ran makes it stale. Wide, never narrow: a branch that did not run still names its constants. A miss would ship
-stale maps silently: bake.py --audit N rebakes N fresh sheets and reports any that come out different.
+stale maps silently: bake --audit N rebakes N fresh sheets and reports any that come out different.
 
 A face map carries its own record, `solved` in its PNG text: its sheet's face digest, sealed once every part of
 the sheet is solved (UNSEALED until then). Copied in from another branch or written for older paint, its record
@@ -29,7 +29,8 @@ from PIL import Image, PngImagePlugin
 
 import config
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__))    # the code
+HOME = os.path.dirname(HERE)                         # the tool's folder
 SOLVED_KEY = "solved"
 UNSEALED = "unsealed"                          # a face map's record until seal() gives it its sheet's digest
 TOOL = sys.monitoring.COVERAGE_ID
@@ -111,9 +112,9 @@ def _audit(event, args):
     if _recording is None or event != "open" or not isinstance(args[0], str) or not isinstance(args[1], str):
         return
     path, mode = os.path.abspath(args[0]), args[1]
-    if any(c in mode for c in "wax+") or not path.startswith(HERE + os.sep) or path.endswith((".py", ".pyc")):
+    if any(c in mode for c in "wax+") or not path.startswith(HOME + os.sep) or path.endswith((".py", ".pyc")):
         return
-    _recording.deps.add("file:" + os.path.relpath(path, HERE).replace(os.sep, "/"))
+    _recording.deps.add("file:" + os.path.relpath(path, HOME).replace(os.sep, "/"))
 
 
 sys.addaudithook(_audit)
@@ -178,7 +179,7 @@ def _canon(v):
 def _value(dep):
     kind, rest = dep.split(":", 1)
     if kind == "file":
-        p = os.path.join(HERE, rest)
+        p = os.path.join(HOME, rest)
         return open(p, "rb").read() if os.path.exists(p) else b"missing"
     if kind == "art":
         return b"\0".join(config.rel(p).encode() + b"\0" + open(p, "rb").read() for p in config.files(rest))
@@ -250,9 +251,9 @@ def demo():
         assert solved_of(os.path.join(d, "b.png")) == "DEF"
     with Recorder() as rec:
         settings = config.rel(config.FILE)
-        open(os.path.join(HERE, "height.gpl"), "rb").close()
+        open(os.path.join(config.PALETTES, "height.gpl"), "rb").close()
         depend(settings)
-    assert {"fn:config.py:rel", "const:config.py:ROOT", "file:height.gpl", "art:" + settings} <= rec.deps, rec.deps
+    assert {"fn:config.py:rel", "const:config.py:ROOT", "file:palettes/height.gpl", "art:" + settings} <= rec.deps, rec.deps
     assert settings.encode() in _value("art:" + settings) and _value("art:no such folder/*.gpl") == b""
     sheet = config.FILE
     assert digest(sheet, rec.deps) == digest(sheet, set(rec.deps))

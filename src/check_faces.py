@@ -1,6 +1,6 @@
 """Lint for the face-map marks: finds marks the solver would read wrong. Read-only, it only reports.
 
-    python infer_faces.py <sheet> --check     # or --all --check; exits non-zero on any E
+    python 2DTo3DMaps marks <sheet>     # or --all; exits non-zero on any E
 
 Two audiences. ERROR and WARNING are the artist's: each says what to change in the
 sheet, and bake.py reports them at every bake until fixed. E (the map comes out wrong), W (often

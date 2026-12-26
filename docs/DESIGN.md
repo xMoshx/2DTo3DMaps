@@ -1,7 +1,9 @@
 # How 2DTo3DMaps works
 
-For whoever changes it. How to use it: [README.md](README.md); how to mark a sprite: [MARKS.md](MARKS.md); what the maps hold:
+For whoever changes it. How to use it: [README.md](../README.md); how to mark a sprite: [MARKS.md](MARKS.md); what the maps hold:
 [FORMAT.md](FORMAT.md). The code wins over all four.
+
+The code is in `src/`, every module named here is a file there, and `__main__.py` holds the commands.
 
 **It knows no engine.** What is an engine's or a game's own goes in that game's `2DTo3DMaps.json` or its own scripts, never here.
 
@@ -78,7 +80,7 @@ read through Aseprite's command line (`ASEPRITE` overrides the install paths in 
    (`infer_faces.run`), the bake (`bake.bake_unit`), `check_maps` and `light.sprites` all take that `Unit`, and every
    art-data check (a visible data layer, an unknown layer or token, `foot` with `north=`...) fires in `read`
    for all of them.
-2. **Solve the form** (`infer_faces.py`: the CLI; its stages in `solve.py`, `sorting.py`,
+2. **Solve the form** (`infer_faces.py`, the `marks` command; its stages in `solve.py`, `sorting.py`,
    `blocks.py`, `rocks.py`, `shapes.py`, `cast_shape.py` (what casts in the paint's place), `detail.py`, `plan.py`, `actors.py`, `masks.py`, `user_data.py`, listed in its docstring; `solid.py`,
    `score_faces.py`): each part's outline and marks become a
    solid (walls, tops, bodies, branches, lumps...), its paint's shading tilts the normals for detail. The paint never
@@ -100,7 +102,7 @@ read through Aseprite's command line (`ASEPRITE` overrides the install paths in 
    of the finished depth map, which breaks off at every outline and draws a dark rim). Every lump is one kind of it, `Lump`.
    A `crown` (`Crown`) and `tiers` (`Leaves`) are the same solid: rows as wide as drawn, each shaped from above by the leaves' lowest edge, the near side of their widest ring; what the outline cannot tell is whether a bump on it is a clump or a ring that
    runs round, so the mark does, and it only changes the light: `tiers` are lit as the lathe's rows (`Stack`), a `crown` off the film of its outline, as a bush.
-   What still writes its maps with a formula: `fronds` with `ribs` (the palm: its crown is a solid of its own, the mesh that casts) and `smoke`. `python proof.py Art/Props` counts them.
+   What still writes its maps with a formula: `fronds` with `ribs` (the palm: its crown is a solid of its own, the mesh that casts) and `smoke`. `python src/proof.py Art/Props` counts them.
    `hollow` paint is a shell: the same skin, front and back, with air between.
    **The maps are held to the solids** (`proof.py`): the solve casts both on the ground at four suns and warns where the two shadows
    part, since the body map holds one slice a column and height, and a pixel may have taken another solid's.
@@ -149,20 +151,20 @@ read through Aseprite's command line (`ASEPRITE` overrides the install paths in 
    paint), kind (the depth marker the part's data says), light (an actor's, `Unit.lit()`: its
    semi-transparent paint, and what a `Glow` layer that says `light` marks; it glows in the emission, has no surface and
    casts nothing), body (the solid its back strip holds, on every part of the sheet), and an exported `<name>.png` against
-   the paint. The bake fails a sheet that breaks one; `python check_maps.py [folders]` reports without baking.
+   the paint. The bake fails a sheet that breaks one; `python 2DTo3DMaps check [folders]` reports without baking.
 
 Each module's `demo()` holds its own self-checks; a bake runs them first (`bake.DEMOS`), once for each version of the code
-(`bake.self_check`).
+(`bake.self_check`). `python 2DTo3DMaps test` runs them all, always.
 
 ## Changing the solver
 
-`python infer_faces.py --all --check --diff <old>.npz` is the regression net for changes to the
+`python 2DTo3DMaps marks --all --diff <old>.npz` is the regression net for changes to the
 solver, `--all --review` writes the review pack (`.2DTo3DMaps/preview/review/REVIEW.md`). The diff also prints each sheet's
 score old -> new (how much of the paint's shading the solved form explains, under the sheet's fitted light) and
 warns on a drop over `DROP`. Take a fresh `--snapshot` as the baseline before a solver change.
 
 A change that should alter no map: bake everything by force before and after, and compare the pictures' pixels, not the files' bytes
-(a face map carries its sheet's digest in its text). Then `python bake.py --audit 20`.
+(a face map carries its sheet's digest in its text). Then `python 2DTo3DMaps bake --audit 20`.
 
 What a bake left in `Exports/` is named in the sheet's stamp (`exports`), so the next one removes its own files there and no others.
 

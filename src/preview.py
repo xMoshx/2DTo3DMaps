@@ -1,8 +1,8 @@
 """Baked sheets under a day's sun: what their maps do, with no engine.
 
-    python preview.py Art/Props/oak.aseprite                          # -> .2DTo3DMaps/preview/sun_oak.gif
-    python preview.py Art/Props/oak.aseprite Art/Props/bench.aseprite    # side by side, each in the other's shadow
-    python preview.py Art/Props/oak.aseprite --frame 3                # another frame than the first; one inside a tag plays its clip,
+    python 2DTo3DMaps preview Art/Props/oak.aseprite                          # -> .2DTo3DMaps/preview/sun_oak.gif
+    python 2DTo3DMaps preview Art/Props/oak.aseprite Art/Props/bench.aseprite    # side by side, each in the other's shadow
+    python 2DTo3DMaps preview Art/Props/oak.aseprite --frame 3                # another frame than the first; one inside a tag plays its clip,
                                                                       # and a character with no tags is one clip, all of it
 
 The sun rises on the right, stands straight overhead at noon and sets on the left, and light.py draws what a shader would: a sprite
@@ -114,7 +114,7 @@ def baked(sheet):
     if not os.path.exists(path):
         raise SystemExit(f"no sheet {config.rel(path)}")
     if not bake.read_stamp(path):
-        raise SystemExit(f"{config.rel(path)} has no finished maps: python bake.py {config.rel(os.path.dirname(path))}")
+        raise SystemExit(f"{config.rel(path)} has no finished maps: python 2DTo3DMaps bake {config.rel(os.path.dirname(path))}")
     return path
 
 

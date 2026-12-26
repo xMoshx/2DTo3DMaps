@@ -115,7 +115,7 @@ for part in unit.baked_parts(path):                              # [None] for a 
 
 ## In a shader
 
-`light.py` lights a sprite with nothing but these maps. Each step is a short function; port the ones you need:
+`src/light.py` lights a sprite with nothing but these maps. Each step is a short function; port the ones you need:
 
 | Step | Function |
 |---|---|

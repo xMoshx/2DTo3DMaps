@@ -23,6 +23,7 @@ import pathlib
 import posixpath
 
 NAME = "2DTo3DMaps.json"
+PALETTES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "palettes")    # the swatches the number layers are painted in
 KEYS = {"sheets": list, "actors": dict, "effects": list, "textures": list, "skip": list, "export": list}
 EXPORTS = "color", "normal", "normal_y_down", "depth", "glow", "solid"
 EXPORTED = "Exports"    # their folder

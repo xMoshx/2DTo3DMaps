@@ -1,21 +1,38 @@
 # 2DTo3DMaps
 
-Flat pixel art in, 3D light out. 2DTo3DMaps reads your `.aseprite` sprites, works out the solid each one draws, and writes the maps
-that let an engine light it: normals, depth, what glows, and a closed 3D mesh that casts its shadow. No 3D modelling, and no
-engine needed: it is a command line tool.
+[![checks](https://github.com/xMoshx/2DTo3DMaps/actions/workflows/checks.yml/badge.svg)](https://github.com/xMoshx/2DTo3DMaps/actions/workflows/checks.yml)
 
-You help it with **marks**: a few flat colours on hidden layers that say "this is a wall, this is its top, this is a trunk".
-Unmarked paint becomes a soft lump, which is already right for a bush.
+**Flat pixel art in, 3D light out.** 2DTo3DMaps reads your Aseprite sprites, works out the solid each one draws, and writes the maps that let
+an engine light it: normals, depth, what glows, and a closed 3D mesh that casts its shadow.
+
+![Seven sprites under a moving sun: a tree, a bench, a rock, a mage, a campfire, a torch and a palm, each lit and casting its own shadow](docs/images/samples.webp)
+
+No 3D modelling and no engine needed: it is a command line tool in Python. You help it with **marks**, a few flat colours on hidden layers that say
+"this is a wall, this is its top, this is a trunk". Unmarked paint becomes a soft lump, which is already right for a bush.
+
+| Your sprite | Your marks | Normals | Depth | In the light |
+|:---:|:---:|:---:|:---:|:---:|
+| ![A rock](docs/images/rock_sprite.png) | ![Its three sides and top, a colour each](docs/images/rock_marks.png) | ![Its normal map](docs/images/rock_normal.png) | ![Its depth, near is light](docs/images/rock_depth.png) | ![The rock with a shadow](docs/images/rock_lit.png) |
+| ![A palm](docs/images/palm_sprite.png) | ![Its trunk, crown and fronds](docs/images/palm_marks.png) | ![Its normal map](docs/images/palm_normal.png) | ![Its depth, near is light](docs/images/palm_depth.png) | ![The palm with a shadow](docs/images/palm_lit.png) |
+
+- [Try the samples](#try-the-samples)
+- [Use it on your own art](#use-it-on-your-own-art)
+- [What you get](#what-you-get)
+- [Commands](#commands)
+- [Limits](#limits)
+- [What is where](#what-is-where)
+- [Contributing](#contributing)
+- [Licence](#licence)
 
 ## Try the samples
 
-Install Python 3.12 or later. Then, from this folder:
+You need Python 3.12 or later. From this folder:
 
 ```
 pip install -r requirements.txt
 cd samples
-python ../bake.py
-python ../preview.py Props/oak.aseprite
+python .. bake
+python .. preview Props/oak.aseprite
 ```
 
 The last line writes `samples/.2DTo3DMaps/preview/sun_oak.gif`: the oak under a day's sun. Open a sample in Aseprite to see its marks: the hidden layers.
@@ -32,8 +49,7 @@ The last line writes `samples/.2DTo3DMaps/preview/sun_oak.gif`: the oak under a 
 
 ## Use it on your own art
 
-1. Put this folder in your project's folder, beside your art, as `2DTo3DMaps`. Install Python 3.12 or later, then the three libraries
-   2DTo3DMaps uses:
+1. Put this folder in your project's folder, beside your art, as `2DTo3DMaps`, and install its libraries:
 
    ```
    pip install -r 2DTo3DMaps/requirements.txt
@@ -49,7 +65,7 @@ The last line writes `samples/.2DTo3DMaps/preview/sun_oak.gif`: the oak under a 
 3. Bake, from that folder:
 
    ```
-   python 2DTo3DMaps/bake.py
+   python 2DTo3DMaps bake
    ```
 
    Each sheet gets its exports in `Exports/` beside it, and 2DTo3DMaps' own maps in `Maps~/` and `Faces~/`. The bake prints what it made of
@@ -59,12 +75,12 @@ The last line writes `samples/.2DTo3DMaps/preview/sun_oak.gif`: the oak under a 
 4. See it lit, a day's sun going round it:
 
    ```
-   python 2DTo3DMaps/preview.py Art/oak.aseprite
+   python 2DTo3DMaps preview Art/oak.aseprite
    ```
 
    It writes `.2DTo3DMaps/preview/sun_oak.gif`.
 
-5. Not the shape you meant? Mark it: **[MARKS.md](MARKS.md)** has a recipe for most things (a crate, a tree, a barrel, a campfire).
+5. Not the shape you meant? Mark it: **[docs/MARKS.md](docs/MARKS.md)** has a recipe for most things (a crate, a tree, a barrel, a campfire).
 
 ## What you get
 
@@ -78,30 +94,30 @@ The last line writes `samples/.2DTo3DMaps/preview/sun_oak.gif`: the oak under a 
 | `solid` | `<name>.glb` | real shadows in a 3D engine: put the mesh under the sprite and let only its shadow show |
 
 `Maps~/` holds the same in 2DTo3DMaps' own packed maps, which say more (which paint is smoke, where a lamp stands, how far a solid runs
-behind its drawing). **[FORMAT.md](FORMAT.md)** has every channel, and how to read it in a shader; `light.py` is that shader, written
+behind its drawing). **[docs/FORMAT.md](docs/FORMAT.md)** has every channel, and how to read it in a shader; `src/light.py` is that shader, written
 out in plain Python.
 
 ## Commands
 
-Every path is from the folder of `2DTo3DMaps.json`, or absolute.
+Every path is from the folder of `2DTo3DMaps.json`, or absolute. `python 2DTo3DMaps <command> --help` lists a command's options.
 
 ```
-python 2DTo3DMaps/bake.py                          # every sheet that changed
-python 2DTo3DMaps/bake.py Art/Props                # only these folders
-python 2DTo3DMaps/bake.py --force                  # changed or not
-python 2DTo3DMaps/preview.py Art/oak.aseprite      # a gif: the sheet under a moving sun; name several to stand them side by side
-python 2DTo3DMaps/infer_faces.py Art/oak.aseprite --check    # a picture of what solved each pixel, and what is wrong with the marks
-python 2DTo3DMaps/check_maps.py                    # the written maps against the paint
+python 2DTo3DMaps bake                          # every sheet that changed
+python 2DTo3DMaps bake Art/Props                # only these folders
+python 2DTo3DMaps bake --force                  # changed or not
+python 2DTo3DMaps preview Art/oak.aseprite      # a gif: the sheet under a moving sun; name several to stand them side by side
+python 2DTo3DMaps marks Art/oak.aseprite        # a picture of what solved each pixel, and what is wrong with the marks
+python 2DTo3DMaps check                         # the written maps against the paint
 ```
 
-`config.py` lists every setting: characters, effects, textures, folders to skip. 2DTo3DMaps uses the first `2DTo3DMaps.json` in the working
+`src/config.py` lists every setting: characters, effects, textures, folders to skip. 2DTo3DMaps uses the first `2DTo3DMaps.json` in the working
 folder or above it, else in or above its own folder, or the one the `TO3DMAPS_CONFIG` variable names. A wrong key or folder stops
 the bake and is named.
 
 What 2DTo3DMaps keeps for itself (previews, its last self-check) is in `.2DTo3DMaps/` beside the settings, and git ignores it. Keep
 `Maps~/` and `Faces~/` in version control with the sheets: they are how it knows what changed.
 
-## Its limits
+## Limits
 
 - **Aseprite files.** The marks are hidden layers, so you need Aseprite to paint them, though not to bake. A `.png` can be baked too, but
   it has no marks: it gets simple normals from its outline and shading, and no depth.
@@ -111,8 +127,22 @@ What 2DTo3DMaps keeps for itself (previews, its last self-check) is in `.2DTo3DM
 - **Smoke casts a full shadow.** A shadow is as dark as any other, however thin the smoke is painted.
 - **The preview's only lights are the sun and the sky.** A flame glows in it but lights nothing round it.
 - **Characters** are read as upright people unless marked. Other bodies (a slime, a horse) take a prop's marks; that is new and little tried.
-- Tested on Windows with Python 3.14 only.
+
+## What is where
+
+| Folder | Holds |
+|---|---|
+| [`docs/`](docs) | [MARKS.md](docs/MARKS.md), how to mark a sprite · [FORMAT.md](docs/FORMAT.md), what every map holds · [DESIGN.md](docs/DESIGN.md), how it works inside |
+| [`palettes/`](palettes) | two Aseprite palettes whose colours stand for numbers: `depth.gpl` (how far in front or behind) and `height.gpl` (how high). The `Depth`, `stand` and `Height` layers are painted in them |
+| [`samples/`](samples) | seven marked sprites to try it on |
+| [`src/`](src) | the code |
+
+## Contributing
+
+Problems, ideas and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says what helps, how to set up and what to run before you send a change.
+
+## Licence
+
+Not chosen yet. Until there is a licence file here, the code and the sample art are all rights reserved.
 
 2DTo3DMaps is not made by Aseprite or connected with it.
-
-How it works inside, and what to run when you change it: **[DESIGN.md](DESIGN.md)**.

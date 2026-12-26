@@ -1,6 +1,6 @@
 """The review pack for inferred face maps: what to open before baking and judging in the engine.
 
-    python infer_faces.py --all --review
+    python 2DTo3DMaps marks --all --review
 
 Writes .2DTo3DMaps/preview/review/<folder>.png (per sheet: paint, kind, the face map on disk and the new one,
 both shaded by three suns) and REVIEW.md beside them: one line per sheet with the marks painted, the change
@@ -44,7 +44,7 @@ def write(results):
              f"({KIND_KEY}), the face map on disk and the new one, then each shaded by three suns (low west,",
              "overhead, low east; old above new). Change = the new map against the one on disk: largest normal turn,",
              "share of pixels that moved (> 2 deg or > 0.5 px), largest north move. Lint = errors / warnings",
-             "(`python infer_faces.py <sheet> --check` prints them). Score = how much of the paint's shading",
+             "(`python 2DTo3DMaps marks <sheet>` prints them). Score = how much of the paint's shading",
              "inside its colour ramps the solved form explains, 0..1, under the sheet's fitted light (score_faces.py;",
              "compare runs with --diff, the number alone means little across sheets).", ""]
     named = [(*os.path.split(unit.name_of(path, part)), r) for path, part, r in results]

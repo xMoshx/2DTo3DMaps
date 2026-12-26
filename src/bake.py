@@ -1,9 +1,9 @@
 """The bake: every sheet's final lighting maps, in canvas space, for any engine to place.
 
-    python bake.py                      # every stale sheet the settings name (config.py)
-    python bake.py Art/Props/Lab        # only these folders (from the settings' own, or absolute)
-    python bake.py --force ...          # stale or not
-    python bake.py --status out.txt     # for an editor to show, one '<kind><TAB>sheet<TAB>text' a row:
+    python 2DTo3DMaps bake                      # every stale sheet the settings name (config.py)
+    python 2DTo3DMaps bake Art/Props/Lab        # only these folders (from the settings' own, or absolute)
+    python 2DTo3DMaps bake --force ...          # stale or not
+    python 2DTo3DMaps bake --status out.txt     # for an editor to show, one '<kind><TAB>sheet<TAB>text' a row:
                                         #   ok, failed (with why), line (what the solve made, when it changed),
                                         #   error / warning (the artist's marks: check_faces), lint (an --audit miss)
 
@@ -77,7 +77,6 @@ import solve
 import stamp
 import unit as unit_
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 
 # ---------------------------------------------------------------------- depth encoding ---
 NORTH_MAX = 2.0           # world depth a texel spans
@@ -833,7 +832,7 @@ def self_check():
     """Every module's demo() before a bake writes anything, once per version of 2DTo3DMaps and its tools: the last that passed
     is remembered (config.cache), so a sheet saved in Aseprite bakes without the 3 s they take."""
     seen = hashlib.sha256(stamp.env())
-    for f in sorted(glob.glob(os.path.join(stamp.HERE, "*.py")) + glob.glob(os.path.join(stamp.HERE, "*.gpl"))):
+    for f in sorted(glob.glob(os.path.join(stamp.HERE, "*.py")) + glob.glob(os.path.join(config.PALETTES, "*.gpl"))):
         with open(f, "rb") as source:
             seen.update(source.read())
     passed = config.cache("checked")

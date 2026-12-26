@@ -1,7 +1,7 @@
 # How to mark a sprite
 
 How to mark a sheet so it is lit, shaded and shadowed right. **Marks** are hidden layers, **tokens** are User Data text.
-If this page and the code disagree, the code wins: the docstrings of `infer_faces.py` (marks) and `config.py` (settings).
+If this page and the code disagree, the code wins: the docstrings of `src/infer_faces.py` (marks) and `src/config.py` (settings).
 
 **In a hurry:** find your object in [Recipes](#recipes-marks-that-work-together), paint its marks, save, bake, read what the bake prints.
 
@@ -180,10 +180,10 @@ Folders under `skip` are not baked.
 
 | What | How |
 |---|---|
-| Bake what changed | `python bake.py`, or `python bake.py Art/Props/Camp` for one folder (`--force`: changed or not) |
-| See what solved each pixel | `python infer_faces.py Art/Props/oak.aseprite --check` (changes no map) |
-| See it under a moving sun | `python preview.py Art/Props/oak.aseprite` (after a bake) |
-| Check the maps only | `python check_maps.py <folders>` |
+| Bake what changed | `python 2DTo3DMaps bake`, or `python 2DTo3DMaps bake Art/Props/Camp` for one folder (`--force`: changed or not) |
+| See what solved each pixel | `python 2DTo3DMaps marks Art/Props/oak.aseprite` (changes no map) |
+| See it under a moving sun | `python 2DTo3DMaps preview Art/Props/oak.aseprite` (after a bake) |
+| Check the maps only | `python 2DTo3DMaps check <folders>` |
 
 **Read what the bake prints.** One line says what it made (`oak: frames 1-3 trunk + crown`): is it what you meant? Errors and warnings
 name the part, frame and pixels, and repeat until fixed. "2DTo3DMaps fault, not your marks" is not yours: report it.
@@ -268,7 +268,7 @@ User Data (the note icon in Layer Properties) → type tokens (`light north=2`).
 `ground`. One slice serves every frame unless the feet move (then key it per frame).
 
 **Depth / Height palettes:** palette menu (☰ above the palette) → **Load Palette** →
-`depth.gpl` or `height.gpl`, in this folder. Hover a swatch: the status bar shows its name
+`depth.gpl` or `height.gpl`, in the tool's `palettes/` folder. Hover a swatch: the status bar shows its name
 (the north / height in px). Keep the sheet in **RGB** mode: loading a palette in RGB changes no pixels;
 Indexed mode would remap them. Save your art palette first (☰ → Save Palette) to switch back.
 Tip: drop both `.gpl` files into the Presets folder (palette Presets → Open Folder) for one-click swaps.
