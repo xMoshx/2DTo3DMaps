@@ -68,7 +68,7 @@ def load(file):
             stop(f"`{key}` is a list of folders" if kind is list else f"`{key}` is {{folder: the sheets that show it standing, or null}}")
         clean = lambda f: posixpath.normpath(f.replace("\\", "/"))
         for folder in folders:
-            if not any(os.path.isdir(p) for p in glob.glob(os.path.join(glob.escape(os.path.dirname(file)), folder))):
+            if not any(os.path.isdir(p) for p in glob.glob(os.path.join(glob.escape(os.path.dirname(file)), clean(folder)))):
                 stop(f"`{key}` names {folder}, and there is no such folder")
         if kind is dict and not all(v is None or isinstance(v, str) for v in folders.values()):
             stop(f"`{key}` gives each folder the sheets that show it standing, or null")
