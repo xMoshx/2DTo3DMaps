@@ -22,6 +22,7 @@ No 3D modelling and no engine needed: it is a command line tool in Python. You h
 - [Limits](#limits)
 - [What is where](#what-is-where)
 - [Contributing](#contributing)
+- [Credits](#credits)
 - [Licence](#licence)
 
 ## Try the samples
@@ -147,15 +148,23 @@ same versions of Python and the three libraries (`requirements.txt` names the on
 |---|---|
 | [`docs/`](docs) | [MARKS.md](docs/MARKS.md), how to mark a sprite · [FORMAT.md](docs/FORMAT.md), what every map holds · [DESIGN.md](docs/DESIGN.md), how it works inside |
 | [`palettes/`](palettes) | two Aseprite palettes whose colours stand for numbers: `depth.gpl` (how far in front or behind) and `height.gpl` (how high). The `Depth`, `stand` and `Height` layers are painted in them |
-| [`samples/`](samples) | seven marked sprites to try it on |
+| [`samples/`](samples) | seven marked sprites to try it on ([their terms](samples/LICENSE.md)) |
 | [`src/`](src) | the code |
 
 ## Contributing
 
 Problems, ideas and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says what helps, how to set up and what to run before you send a change.
 
+## Credits
+
+Made by [xMoshx](https://github.com/xMoshx), who set what it should do, made the decisions and judged the results by eye in a game, together with
+[Claude](https://claude.com), Anthropic's AI model, which wrote code, guides and sample art with them.
+
 ## Licence
 
-Not chosen yet. Until there is a licence file here, the code and the sample art are all rights reserved.
+- **The tool** is free software under the [GNU General Public License, version 3](LICENSE). Use it for anything, paid games included. If
+  you pass on a changed version, pass on its source under the same licence.
+- **What you bake is yours.** The licence covers the tool, not your sprites or the maps and exports it makes of them.
+- **The sample art** has [its own terms](samples/LICENSE.md): use it to try, test and show the tool, not in your own work.
 
 2DTo3DMaps is not made by Aseprite or connected with it.

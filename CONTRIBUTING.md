@@ -2,7 +2,8 @@
 
 Thank you for helping. This page says how to report a problem, how to set up, and what a change needs before it goes in.
 
-There is no licence yet (see the [README](README.md#licence)), so please open an issue and wait for an answer before you write code.
+For anything bigger than a small fix, please open an issue first, so we agree on it before you write code. By sending a change you agree that it
+is released under the tool's licence, the [GNU GPL, version 3](LICENSE). Send only sprites you made yourself or may share.
 
 ## Report a problem
 
