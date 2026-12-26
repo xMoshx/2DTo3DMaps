@@ -1,0 +1,118 @@
+# 2DTo3DMaps
+
+Flat pixel art in, 3D light out. 2DTo3DMaps reads your `.aseprite` sprites, works out the solid each one draws, and writes the maps
+that let an engine light it: normals, depth, what glows, and a closed 3D mesh that casts its shadow. No 3D modelling, and no
+engine needed: it is a command line tool.
+
+You help it with **marks**: a few flat colours on hidden layers that say "this is a wall, this is its top, this is a trunk".
+Unmarked paint becomes a soft lump, which is already right for a bush.
+
+## Try the samples
+
+Install Python 3.12 or later. Then, from this folder:
+
+```
+pip install -r requirements.txt
+cd samples
+python ../bake.py
+python ../preview.py Props/oak.aseprite
+```
+
+The last line writes `samples/.2DTo3DMaps/preview/sun_oak.gif`: the oak under a day's sun. Open a sample in Aseprite to see its marks: the hidden layers.
+
+| Sample | Shows | Marks |
+|---|---|---|
+| `Props/bench` | a box, its sides and lid | `wall`, `top` |
+| `Props/rock` | a stone with flat cut sides | `foot`, `facet`, `top` |
+| `Props/oak` | a tree with a leafy crown | `trunk`, `crown` |
+| `Props/palm` | fronds, with a shadow mesh of their own | `trunk`, `fronds`, `ribs` |
+| `Props/campfire` | fire, smoke and the light they give | a group each, `Glow` |
+| `Props/torch` | a round pole with a lamp | `round`, `Glow` |
+| `Characters/Mage/mage_front_idle` | a character, which needs no marks for its shape | `Glow` |
+
+## Use it on your own art
+
+1. Put this folder in your project's folder, beside your art, as `2DTo3DMaps`. Install Python 3.12 or later, then the three libraries
+   2DTo3DMaps uses:
+
+   ```
+   pip install -r 2DTo3DMaps/requirements.txt
+   ```
+
+2. In the project's folder write `2DTo3DMaps.json`. This one says "every sheet under `Art` is a prop", and asks for
+   everything 2DTo3DMaps can export:
+
+   ```json
+   { "sheets": ["Art"], "export": ["color", "normal", "depth", "glow", "solid"] }
+   ```
+
+3. Bake, from that folder:
+
+   ```
+   python 2DTo3DMaps/bake.py
+   ```
+
+   Each sheet gets its exports in `Exports/` beside it, and 2DTo3DMaps' own maps in `Maps~/` and `Faces~/`. The bake prints what it made of
+   each frame (`oak: frames 1-3 trunk + crown`) and what it could not read. Run it again whenever you like: only sheets that
+   changed are baked.
+
+4. See it lit, a day's sun going round it:
+
+   ```
+   python 2DTo3DMaps/preview.py Art/oak.aseprite
+   ```
+
+   It writes `.2DTo3DMaps/preview/sun_oak.gif`.
+
+5. Not the shape you meant? Mark it: **[MARKS.md](MARKS.md)** has a recipe for most things (a crate, a tree, a barrel, a campfire).
+
+## What you get
+
+| `export` | File in `Exports/` | For |
+|---|---|---|
+| `color` | `<name>_color.png` | the sprite itself, its frames in the same places as in the maps |
+| `normal` | `<name>_normal.png` | 2D lights that take a normal map (Unity, Godot, OpenGL) |
+| `normal_y_down` | `<name>_normal_y_down.png` | the same for Unreal and DirectX |
+| `depth` | `<name>_depth_front.png`, `_depth_back.png`, `_depth.json` | a shader of yours: where each pixel stands, front and back, 16-bit |
+| `glow` | `<name>_glow.png` | bloom, or paint that ignores the light |
+| `solid` | `<name>.glb` | real shadows in a 3D engine: put the mesh under the sprite and let only its shadow show |
+
+`Maps~/` holds the same in 2DTo3DMaps' own packed maps, which say more (which paint is smoke, where a lamp stands, how far a solid runs
+behind its drawing). **[FORMAT.md](FORMAT.md)** has every channel, and how to read it in a shader; `light.py` is that shader, written
+out in plain Python.
+
+## Commands
+
+Every path is from the folder of `2DTo3DMaps.json`, or absolute.
+
+```
+python 2DTo3DMaps/bake.py                          # every sheet that changed
+python 2DTo3DMaps/bake.py Art/Props                # only these folders
+python 2DTo3DMaps/bake.py --force                  # changed or not
+python 2DTo3DMaps/preview.py Art/oak.aseprite      # a gif: the sheet under a moving sun; name several to stand them side by side
+python 2DTo3DMaps/infer_faces.py Art/oak.aseprite --check    # a picture of what solved each pixel, and what is wrong with the marks
+python 2DTo3DMaps/check_maps.py                    # the written maps against the paint
+```
+
+`config.py` lists every setting: characters, effects, textures, folders to skip. 2DTo3DMaps uses the first `2DTo3DMaps.json` in the working
+folder or above it, else in or above its own folder, or the one the `TO3DMAPS_CONFIG` variable names. A wrong key or folder stops
+the bake and is named.
+
+What 2DTo3DMaps keeps for itself (previews, its last self-check) is in `.2DTo3DMaps/` beside the settings, and git ignores it. Keep
+`Maps~/` and `Faces~/` in version control with the sheets: they are how it knows what changed.
+
+## Its limits
+
+- **Aseprite files.** The marks are hidden layers, so you need Aseprite to paint them, though not to bake. A `.png` can be baked too, but
+  it has no marks: it gets simple normals from its outline and shading, and no depth.
+- **One camera.** Art drawn from the front and above, where a step back and a step up both move one pixel up the picture. Depth is kept
+  up to 32 px in front of the ground line and 32 px behind it.
+- **32 pixels a unit** in the exports' 3D sizes.
+- **Smoke casts a full shadow.** A shadow is as dark as any other, however thin the smoke is painted.
+- **The preview's only lights are the sun and the sky.** A flame glows in it but lights nothing round it.
+- **Characters** are read as upright people unless marked. Other bodies (a slime, a horse) take a prop's marks; that is new and little tried.
+- Tested on Windows with Python 3.14 only.
+
+2DTo3DMaps is not made by Aseprite or connected with it.
+
+How it works inside, and what to run when you change it: **[DESIGN.md](DESIGN.md)**.

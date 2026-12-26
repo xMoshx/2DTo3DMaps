@@ -1,0 +1,4 @@
+# Baked and checked with Python 3.14.3, numpy 2.4.4, scipy 1.17.1, Pillow 12.2.0. Another version of any rebakes every sheet (stamp.env).
+numpy
+scipy
+Pillow

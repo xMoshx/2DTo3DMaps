@@ -1,0 +1,5 @@
+{
+  "sheets": ["Props"],
+  "actors": { "Characters/Mage": "*_idle.aseprite" },
+  "export": ["color", "normal", "depth", "glow", "solid"]
+}

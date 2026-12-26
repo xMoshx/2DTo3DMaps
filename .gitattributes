@@ -1,0 +1,3 @@
+# The same bytes on every machine: a sheet's stamp counts the palettes' bytes, so other line endings would rebake everything.
+* text=auto eol=lf
+*.aseprite binary
