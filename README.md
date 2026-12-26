@@ -22,7 +22,6 @@ No 3D modelling and no engine needed: it is a command line tool in Python. You h
 - [Limits](#limits)
 - [What is where](#what-is-where)
 - [Contributing](#contributing)
-- [Credits](#credits)
 - [Licence](#licence)
 
 ## Try the samples
