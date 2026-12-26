@@ -26,7 +26,7 @@ No 3D modelling and no engine needed: it is a command line tool in Python. You h
 
 ## Try the samples
 
-You need Python 3.12 or later. From this folder:
+You need Python 3.12 or later, on Windows or Linux (each is checked with 3.12 and 3.14). From this folder:
 
 ```
 pip install -r requirements.txt
