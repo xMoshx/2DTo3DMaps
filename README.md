@@ -155,11 +155,6 @@ same versions of Python and the three libraries (`requirements.txt` names the on
 
 Problems, ideas and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says what helps, how to set up and what to run before you send a change.
 
-## Credits
-
-Made by [xMoshx](https://github.com/xMoshx), who set what it should do, made the decisions and judged the results by eye in a game, together with
-[Claude](https://claude.com), Anthropic's AI model, which wrote code, guides and sample art with them.
-
 ## Licence
 
 - **The tool** is free software under the [GNU General Public License, version 3](LICENSE). Use it for anything, paid games included. If
