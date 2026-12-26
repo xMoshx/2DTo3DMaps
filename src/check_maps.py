@@ -1,19 +1,19 @@
 """Checks a sheet's written maps against its paint, every pixel. Read-only, it only reports.
 
     python 2DTo3DMaps check                  # every sheet the settings name (config.py)
-    python 2DTo3DMaps check Art/Props/Lab    # only these folders
+    python 2DTo3DMaps check Art/Props/Trees  # only these folders
 
 bake.py runs it on every sheet it bakes; a failure leaves the sheet unstamped. The rules, per part and frame:
     layout   every Faces~ and Maps~ strip is one canvas per frame, each the sheet's size
     outline  the face map has a pixel exactly where the paint has one (an actor's: its body, the paint but its light)
     reach    depth (R, G or B) only on the paint (an actor's: its body) or within bake.SPREAD texels of it
-    light    an actor's light pixels (unit.Unit.lit) glow in the emission's R, have a flat normal and no depth, and cast nothing
+    light    an actor's light pixels (sheet_reader.Unit.lit) glow in the emission's R, have a flat normal and no depth, and cast nothing
     kind     on the paint: an actor's depth is SOLID; a translucent part's TRANSLUCENT; else SOLID or FLAT; green is HOLLOW
              exactly under the `hollow` layer, else 0
     body     a body map on every part of a sheet where one part's back strip holds level slices (solve()'s cast): it is
              what bake.prop_depth(body=True) makes of the part's own back strip; any other part's is its depth map
     shape    the paint a mesh casts for (green SHAPED) is `fronds` paint, on every frame whose `ribs` lines give one and on no
-             other; the mesh (_shape.json) is closed and nothing of it is under the ground (cast_shape.py)
+             other; the mesh (_shape.json) is closed and nothing of it is under the ground (shadow_mesh.py)
     texture  a texture sheet's <sheet>.png (config.kind) is its visible paint, frames side by side (bake.texture)
 Exits non-zero on any failure.
 """
@@ -26,16 +26,16 @@ import numpy as np
 from scipy import ndimage
 
 import actors
-import aseio
+import aseprite
 import bake
-import cast_shape
+import shadow_mesh
 import config
 import detail
-import infer_faces
+import face_maps
 import masks
-import plan
-import solid
-import unit as unit_
+import top_down
+import raycaster
+import sheet_reader
 
 CROSS = ndimage.generate_binary_structure(2, 1)     # spread() grows through the four side neighbours
 
@@ -47,7 +47,7 @@ def split(px, n, shape, name):
     return np.split(px, n, axis=1), None
 
 
-def where(mask):
+def spot_text(mask):
     """A mask's spot as 'N px at x a-b, y c-d' (canvas px)."""
     ys, xs = np.nonzero(mask)
     return f"{len(xs)} px at x {xs.min()}-{xs.max()}, y {ys.min()}-{ys.max()}"
@@ -64,36 +64,36 @@ def check_frame(paint, faces, depth, lit=None, translucent=False, normal=None,
         painted &= ~lit
         dark = lit if emission is None else lit & (emission[..., 0] != 255)
         if dark.any():
-            out.append(f"light: light pixels not glowing in the emission, {where(dark)}")
+            out.append(f"light: light pixels not glowing in the emission, {spot_text(dark)}")
         bent = lit & (normal[..., :3] != bake.FLAT_NORMAL[:3]).any(-1) if normal is not None else None
         if bent is not None and bent.any():
-            out.append(f"light: light pixels with a surface normal, {where(bent)}")
+            out.append(f"light: light pixels with a surface normal, {spot_text(bent)}")
         stands = np.zeros_like(lit)
         if depth is not None:
             stands |= lit & depth.any(-1)
         if body is not None:
             stands |= lit & (body != (0, bake.LEVEL, 0, 0)).any(-1)
         if stands.any():
-            out.append(f"light: light pixels that stand or cast (stale: rebake), {where(stands)}")
+            out.append(f"light: light pixels that stand or cast (stale: rebake), {spot_text(stands)}")
     off = np.zeros_like(painted) if faces is None else (faces[..., 3] > 0) != painted
     if off.any():
-        out.append(f"outline: face map and paint differ, {where(off)}")
+        out.append(f"outline: face map and paint differ, {spot_text(off)}")
     if depth is None:
         return out
     reach = ndimage.binary_dilation(painted, CROSS, bake.SPREAD) if painted.any() else painted
     stray = depth[..., :3].any(-1) & ~reach
     if stray.any():
-        out.append(f"reach: depth past the paint's {bake.SPREAD} texel spread, {where(stray)}")
+        out.append(f"reach: depth past the paint's {bake.SPREAD} texel spread, {spot_text(stray)}")
     a, g = depth[..., 3], depth[..., 1]
     if actor or translucent:
         kind = painted & (a != (bake.SOLID if actor else bake.TRANSLUCENT))
     else:
         kind = painted & (a != bake.SOLID) & (a != bake.FLAT)              # the back strip's call
     if kind.any():
-        out.append(f"kind: depth marker wrong on the paint, {where(kind)}")
+        out.append(f"kind: depth marker wrong on the paint, {spot_text(kind)}")
     wrong = painted & (g != (0 if hollow is None else np.where(hollow, bake.HOLLOW, 0)))
     if wrong.any():
-        out.append(f"kind: green is not the `hollow` layer (stale: rebake), {where(wrong)}")
+        out.append(f"kind: green is not the `hollow` layer (stale: rebake), {spot_text(wrong)}")
     return out
 
 
@@ -102,29 +102,29 @@ def check_texture(path):
     if not bake.is_texture(path):
         return []
     png = bake.read_png(path[:-len(".aseprite")] + ".png")
-    paint = np.concatenate(aseio.read_aseprite(path), axis=1)
+    paint = np.concatenate(aseprite.read_aseprite(path), axis=1)
     if png is None or not np.array_equal(png, paint):
-        return [f"{bake.stem(path)}: texture {bake.stem(path)}.png is not the sheet's visible paint, frames side by side (bake.texture)"]
+        return [f"{bake.sheet_name(path)}: texture {bake.sheet_name(path)}.png is not the sheet's visible paint, frames side by side (bake.texture)"]
     return []
 
 
 def check_sheet(path):
     """Every part's maps on disk against the sheet's paint -> ['<unit> f<i>: failure']."""
     out = []
-    parts = unit_.baked_parts(path)
-    units = [unit_.read(path, part) for part in parts]
+    parts = sheet_reader.baked_parts(path)
+    units = [sheet_reader.read(path, part) for part in parts]
     if parts == [None] and units[0].plan and units[0].tile:
         png = bake.read_png(path[:-len(".aseprite")] + ".png")
         if png is None or not np.array_equal(png, units[0].frames[0]):
-            out.append(f"{bake.stem(path)}: colour {bake.stem(path)}.png is not the sheet's visible paint (bake.colour)")
+            out.append(f"{bake.sheet_name(path)}: colour {bake.sheet_name(path)}.png is not the sheet's visible paint (bake.colour)")
     bodies = []                                                         # (unit, has a body map, has a solid)
     for u in units:
         part, frames, light = u.part, u.frames, u.light
         n, shape = len(frames), frames[0].shape[:2]
-        unit = bake.stem(path) + (f".{part}" if part else "")
+        unit = bake.sheet_name(path) + (f".{part}" if part else "")
         strips = {}
-        for name, file in (("faces", unit_.face_map(path, u.part) + ".png"),
-                           ("back", unit_.face_map(path, u.part) + "_back.png"),
+        for name, file in (("faces", sheet_reader.face_map(path, u.part) + ".png"),
+                           ("back", sheet_reader.face_map(path, u.part) + "_back.png"),
                            *((s, os.path.join(bake.maps_dir(path), unit + "_" + s + ".png")) for s in ("normal", "depth", "body", "emission", "height"))):
             px = bake.read_png(file)
             if px is None or name in ("faces", "back") and not (u.prop or u.plan):    # a character's bake solves it, no Faces~ map
@@ -139,7 +139,7 @@ def check_sheet(path):
         for i, (f, em) in enumerate(zip(frames, strips.get("emission") or [None] * n) if light else ()):
             dark = f[..., 3] > 0 if em is None else (f[..., 3] > 0) & (em[..., 0] != 255)
             if dark.any():
-                out.append(f"{unit} f{i}: light: paint of a light part that does not glow (stale: rebake), {where(dark)}")
+                out.append(f"{unit} f{i}: light: paint of a light part that does not glow (stale: rebake), {spot_text(dark)}")
         if light or any(v is None for v in strips.values()):
             continue
         if "normal" not in strips:
@@ -151,12 +151,12 @@ def check_sheet(path):
         if floor and "depth" in strips:
             out.append(f"{unit}: a top-down sheet has no depth map (a stale one: delete it)")
             del strips["depth"]
-        walls, grows = (infer_faces.plan_marks(u), infer_faces.plan_spread(u)) if floor and "height" in strips else ([], [])
+        walls, grows = (face_maps.plan_marks(u), face_maps.plan_spread(u)) if floor and "height" in strips else ([], [])
         for i, hm in enumerate(strips.get("height", []) if floor else []):
             msg = check_height(frames[i], hm, walls[i][0] | walls[i][1], grows[i])
             out += [f"{unit} f{i}: {msg}"] if msg else []
         tones = os.path.exists(os.path.join(bake.maps_dir(path), unit + "_tones.png"))
-        if floor and tones != (plan.TONES in u.data):
+        if floor and tones != (top_down.TONES in u.data):
             out.append(f"{unit}: " + ("a tones map but no `tones` layer (stale: delete it)" if tones else "a `tones` layer but no tones map"))
         translucent, hollow = u.smoke, u.painted(masks.HOLLOW)
         solid_ = actor or "back" in strips and any(b[..., 1].any() for b in strips["back"])
@@ -202,26 +202,26 @@ def check_shapes(u, file, strips):
         points, triangles = np.array(mesh["points"], float).reshape(-1, 3), np.array(mesh["triangles"], int).reshape(-1, 3)
         body = strips.get("body", [None] * n)[i]
         cast_for = np.zeros(u.frames[i].shape[:2], bool) if body is None else (body[..., 1] == bake.SHAPED) & (u.frames[i][..., 3] > 0)
-        lined = any(masks.rib_lines(u.data[layer][i], u.marks[i][mark] > 0).any() for mark, (layer, _) in cast_shape.RECIPES.items()
+        lined = any(masks.rib_lines(u.data[layer][i], u.marks[i][mark] > 0).any() for mark, (layer, _) in shadow_mesh.RECIPES.items()
                     if layer in u.data and u.marks[i] is not None)
         if not (lined == cast_for.any() == (len(points) > 0)):
             out.append(f"f{i}: shape: its marks {'give' if lined else 'give no'} mesh, {cast_for.sum()} px cast as one and it has {len(points)} points (stale: rebake)")
-        elif len(points) and (triangles.max() >= len(points) or not cast_shape.closed(triangles) or points[:, 2].min() < 0):
+        elif len(points) and (triangles.max() >= len(points) or not shadow_mesh.closed(triangles) or points[:, 2].min() < 0):
             out.append(f"f{i}: shape: its mesh is not closed, or goes under the ground")
     return out
 
 
 def check_height(px, hm, wall, spread=None):
-    """A top-down frame's height map: off the paint it is the ground (plan.HEIGHT_ZERO), as every reader assumes;
+    """A top-down frame's height map: off the paint it is the ground (top_down.HEIGHT_ZERO), as every reader assumes;
     G its `Spread` layer (spread (H, W) uint8), 0 with no such layer; B 255 exactly on its wall marks (wall (H, W) bool: top
     and face), else 0.
     -> a message, or None."""
-    off = (px[..., 3] == 0) & (hm[..., 0] != plan.HEIGHT_ZERO)
+    off = (px[..., 3] == 0) & (hm[..., 0] != top_down.HEIGHT_ZERO)
     if off.any():
         return f"height: {int(off.sum())} px off the paint are not the ground"
     grows = hm[..., 1] != (0 if spread is None else spread)
     if grows.any():
-        return f"height: G is not the `{plan.SPREAD}` layer on {int(grows.sum())} px (stale: rebake)"
+        return f"height: G is not the `{top_down.SPREAD}` layer on {int(grows.sum())} px (stale: rebake)"
     if not np.array_equal(hm[..., 2], np.where(wall & (px[..., 3] > 0), 255, 0)):
         return "height: B is not 255 on exactly the wall marks (top and face)"
     return None
@@ -271,9 +271,9 @@ def demo():
     lit[5, 6:10] = True
     m = actors.solved(paint, np.full((16, 16), 4.0), np.zeros((16, 16)), 4.0, 10)
     codes = detail.encode(m.alpha, m.north, m.back, actors.picture(paint, m), m.cast)
-    past = [bake.prop_depth(codes[..., :4], solid.back_strip(codes[..., 4:]), body=b) for b in (False, True)]    # the body's spread left under the glow
+    past = [bake.prop_depth(codes[..., :4], raycaster.back_strip(codes[..., 4:]), body=b) for b in (False, True)]    # the body's spread left under the glow
     ad, ab = (d.copy() for d in past)
-    bake.glow_off(ad, ab, lit)
+    bake.clear_glow(ad, ab, lit)
     assert check_frame(glow, faces, ad, lit, normal=flat, emission=em, body=ab) == []
     only("light: light pixels that stand", check_frame(glow, faces, past[0], lit, normal=flat, emission=em))
     only("light: light pixels that stand", check_frame(glow, faces, ad, lit, normal=flat, emission=em, body=past[1]))
@@ -292,7 +292,6 @@ def demo():
     assert check_height(paint, stale, none).startswith("height: G is not the")
     grown = np.arange(256, dtype=np.uint8).reshape(16, 16)
     assert check_height(paint, bake.plan_height(paint, np.zeros(paint.shape[:2], np.float32), spread=grown), none, grown) is None
-    print("check_maps.py demo ok")
 
 
 def main():

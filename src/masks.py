@@ -1,6 +1,6 @@
 """Masks: what every 2DTo3DMaps stage reads off a mask of painted pixels, and the mark layers' vocabulary.
 
-A mark is a hidden layer whose pixels say what shape a patch is (SHAPES; infer_faces.py's docstring is the
+A mark is a hidden layer whose pixels say what shape a patch is (SHAPES; face_maps.py's docstring is the
 vocabulary); FOOT is the data layer that says where an unmarked part meets the ground (shapes.footed()), BULK the
 one that says which of a footed part's paint stands on that foot (what sticks out hangs on it), DOME the one that says a
 part is a dome drawn from straight above, RIBS the one that
@@ -8,7 +8,7 @@ says where each long leaf of a `fronds` runs (shapes.ribbed()), HOLLOW the one t
 sides, and a footed part keeps its ellipsoid's own surface).
 marks_of() is a frame's marks, patches_of() a mark layer's objects (one colour, one object), colour_ids() a mark
 or data layer's colours as ints, STRAY the size under which a patch of a face is a slip of the brush, TIE_BREAK
-the rule when two faces claim a pixel. where(), most() and patch_ids() are the small reads of any mask the solve,
+the rule when two faces claim a pixel. bounds_text(), most_common() and patch_ids() are the small reads of any mask the solve,
 the shapes and the lint share; principal() a patch's direction and aspect (which way a log runs). A `round` always
 stands and a `log` always lies: the mark says which, nothing measures it.
 """
@@ -46,13 +46,13 @@ def rib_lines(frame, thing):
     return ids
 
 
-def where(mask):
+def bounds_text(mask):
     """A mask's bounding box as x0-x1,y0-y1 canvas px, for messages."""
     rows, cols = np.nonzero(mask)
     return f"@x{cols.min()}-{cols.max()},y{rows.min()}-{rows.max()}"
 
 
-def most(values):
+def most_common(values):
     """The most common value."""
     found, counts = np.unique(values, return_counts=True)
     return found[counts.argmax()]
@@ -81,7 +81,7 @@ def patches_of(colours):
 
 def marks_of(shape_, **masks):
     """A frame's marks: per shape layer (H, W) int, its colour per pixel (0 none; a bool mask is one colour),
-    and swatch (H, W) north px, NaN unpainted; thick, a card's depth in px (the wall layer's thick=, unit.read). The ones not given are empty."""
+    and swatch (H, W) north px, NaN unpainted; thick, a card's depth in px (the wall layer's thick=, sheet_reader.read). The ones not given are empty."""
     out = {n: np.zeros(shape_, int) for n in SHAPES}
     out["swatch"] = np.full(shape_, np.nan)
     out["thick"] = 0.0

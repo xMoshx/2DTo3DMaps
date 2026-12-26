@@ -7,19 +7,19 @@ sheet, and bake.py reports them at every bake until fixed. E (the map comes out 
 wrong) and I (info) stay on the command line: the solver's own measurements, which no mark fixes. A solver fault
 (FAULT) is an ERROR too, so a broken map never ships silently, but it says the fault is the pipeline's.
 Every message carries the frame and a pixel position (x0-x1,y0-y1 canvas px) so the spot can be found. Layer names and
-tokens are not checked here: unit.read() refuses a sheet whose names nobody reads, before any solve.
+tokens are not checked here: sheet_reader.read() refuses a sheet whose names nobody reads, before any solve.
 """
 import numpy as np
 from scipy import ndimage
 
 import detail
 import masks
-import solid
+import raycaster
 import solve
 
 ERROR, WARNING = "error", "warning"             # the artist's messages (module docstring)
 FAULT = "2DTo3DMaps fault, not your marks (please report it): "
-OWNER = (ERROR, WARNING)
+ARTIST = (ERROR, WARNING)
 FRAME_MARKS = (masks.FOOT, masks.BULK, masks.DOME, masks.HOLLOW, masks.RIBS)    # data marks a frame can forget, besides the shapes
 JUMP = 6.0                                      # px: a north step this big between neighbours is a wrong mark more often than a ledge
 SMALL = 6                                       # px: a patch this small that survived the stray rule is usually a slip
@@ -41,7 +41,7 @@ def ellipse_iou(mask):
 
 
 def check_sheet(painted, marks, solved, data=None):
-    """painted: the Unit's frames; marks: its marks; data: its data layers (unit.read); solved: solve() per frame.
+    """painted: the Unit's frames; marks: its marks; data: its data layers (sheet_reader.read); solved: solve() per frame.
     -> [(level, frame or None, message)], frame counted from 0."""
     out = []
     alphas = [f[..., 3] > 0 for f in painted]
@@ -58,12 +58,12 @@ def check_sheet(painted, marks, solved, data=None):
         for n in masks.LEVELS if m is not None and masks.HOLLOW in data else ():
             both = (data[masks.HOLLOW][i][..., 3] > 0) & (m[n] > 0) & alpha
             if both.any():
-                out.append((ERROR, i, f"`hollow` {masks.where(both)} is on a `{n}`, which takes none: remove it there"))
+                out.append((ERROR, i, f"`hollow` {masks.bounds_text(both)} is on a `{n}`, which takes none: remove it there"))
     for i, (alpha, m, lines) in enumerate(zip(alphas, marks, data.get(masks.RIBS, ()))):
         colours, fronds = masks.colour_ids(lines), alpha & (m is not None and m["fronds"] > 0)
         for c in np.unique(colours[colours > 0]):
             if ((colours == c) & fronds).sum() < masks.STRAY:
-                out.append((ERROR, i, f"this `ribs` line {masks.where(colours == c)} has under {masks.STRAY} px on `fronds`, so it is not read: draw it along a frond, or remove it"))
+                out.append((ERROR, i, f"this `ribs` line {masks.bounds_text(colours == c)} has under {masks.STRAY} px on `fronds`, so it is not read: draw it along a frond, or remove it"))
     for i, (alpha, m, s) in enumerate(zip(alphas, marks, solved)):
         if alpha.any():                                                # a character's frame may be all light
             out += [(level, i, msg) for level, msg in check_frame(alpha, m, *s[:6])]
@@ -78,12 +78,12 @@ def frames_text(frames):
     return f"frames {f[0]}-{f[-1]}" if f == list(range(f[0], f[-1] + 1)) else "frames " + ", ".join(map(str, f))
 
 
-def told(part, msgs):
+def artist_messages(part, msgs):
     """A unit's check_sheet() messages -> the artist's [(level, text)]: the same text on many frames one line, which
     starts with the part and the frames (the sheet is the caller's to name)."""
     by = {}
     for level, frame, msg in msgs:
-        if level in OWNER:
+        if level in ARTIST:
             by.setdefault((level, msg), []).append(frame)
     out = []
     for (level, msg), frames in by.items():
@@ -94,8 +94,8 @@ def told(part, msgs):
     return out
 
 
-def made(alphas, solved):
-    """What the solve made of a unit, frame by frame, in the solver's own words: "frames 1-3 trunk + crown". The owner
+def summary(alphas, solved):
+    """What the solve made of a unit, frame by frame, in the solver's own words: "frames 1-3 trunk + crown". The artist
     reads it to check the form is the one meant; bake.py shows it when it changes."""
     descs = []
     for a, s in zip(alphas, solved):
@@ -116,10 +116,10 @@ def check_frame(alpha, m, north, back, world, kind, notes, cut):
         out += check_marks(alpha, m)
     a = alpha
     if (back[a] < north[a] - 1e-6).any():
-        out.append((ERROR, FAULT + f"{(back < north - 1e-6)[a].sum()} px with the back in front of the front {masks.where(a & (back < north - 1e-6))}"))
+        out.append((ERROR, FAULT + f"{(back < north - 1e-6)[a].sum()} px with the back in front of the front {masks.bounds_text(a & (back < north - 1e-6))}"))
     away = a & (detail.picture_normal(world)[..., 2] < -1e-6)
     if away.any():
-        out.append((ERROR, FAULT + f"{away.sum()} px whose normal faces away from the camera {masks.where(away)}"))
+        out.append((ERROR, FAULT + f"{away.sum()} px whose normal faces away from the camera {masks.bounds_text(away)}"))
     for axis in (0, 1):
         step = np.abs(np.diff(north, axis=axis))
         both = a[1:] & a[:-1] if axis == 0 else a[:, 1:] & a[:, :-1]
@@ -127,18 +127,18 @@ def check_frame(alpha, m, north, back, world, kind, notes, cut):
         for inside, what in ((True, "inside one kind"), (False, "across a seam")):
             jump = both & (step > JUMP) & (same == inside)
             if jump.any():
-                out.append(("W", f"{jump.sum()} north steps over {JUMP:.0f} px {what} {masks.where(jump)} (largest {step[jump].max():.1f})"))
+                out.append(("W", f"{jump.sum()} north steps over {JUMP:.0f} px {what} {masks.bounds_text(jump)} (largest {step[jump].max():.1f})"))
     under = a & (cut > 1e-6)                                           # solved under the ground, before solve() clamped it
     if under.any():
-        out.append(("E", f"{under.sum()} px under the ground (height below 0) {masks.where(under)}"))
+        out.append(("E", f"{under.sum()} px under the ground (height below 0) {masks.bounds_text(under)}"))
     spike = a & (np.abs(north - same_kind_median(north, kind, a)) > SPIKE)
     if spike.any():
-        out.append(("W", f"{spike.sum()} px off their neighbours' north by over {SPIKE:.0f} px (noise) {masks.where(spike)}"))
+        out.append(("W", f"{spike.sum()} px off their neighbours' north by over {SPIKE:.0f} px (noise) {masks.bounds_text(spike)}"))
     south = (north[a] < 0).mean()
     top = north[a].max()
     out.append(("I", f"{south:.0%} south of the ground line (stored signed); north {north[a].min():.1f} .. {top:.1f} px"))
     if top > solid_max():                                              # E: a clipped north is a seam the casters draw as a floating strip (palm, 2026-12-09)
-        out.append((ERROR, FAULT + f"north reaches {top:.0f} px, past the encoding's {solid_max():.0f}: clipped {masks.where(a & (north > solid_max()))}"))
+        out.append((ERROR, FAULT + f"north reaches {top:.0f} px, past the encoding's {solid_max():.0f}: clipped {masks.bounds_text(a & (north > solid_max()))}"))
     return out
 
 
@@ -160,29 +160,29 @@ def same_kind_median(north, kind, alpha):
 
 
 def solid_max():
-    return (solid.NORTH_MAX - solid.NORTH_ZERO) * solid.S
+    return (raycaster.NORTH_MAX - raycaster.NORTH_ZERO) * raycaster.S
 
 
 def check_marks(alpha, m):
     out = []
     shapes = {n: (wall_mask(m) if n == "wall" else m[n] > 0) for n in masks.SHAPES}
-    for n, lost in m.get("lost", {}).items():                         # unit._marks: the mark is read on the paint only
+    for n, lost in m.get("lost", {}).items():                         # sheet_reader._marks: the mark is read on the paint only
         if lost.any():
-            out.append((WARNING, f"a `{n}` colour {masks.where(lost)} has no paint under it, so it marks nothing: move it onto the paint, or remove it"))
+            out.append((WARNING, f"a `{n}` colour {masks.bounds_text(lost)} has no paint under it, so it marks nothing: move it onto the paint, or remove it"))
     names = list(shapes)
     for i, p in enumerate(names):
         for q in names[i + 1:]:
             both = shapes[p] & shapes[q] & alpha
             if both.any():
-                out.append(("W", f"{both.sum()} px in both `{p}` and `{q}` {masks.where(both)}: {masks.TIE_BREAK}"))
+                out.append(("W", f"{both.sum()} px in both `{p}` and `{q}` {masks.bounds_text(both)}: {masks.TIE_BREAK}"))
     for n, mask in shapes.items():
         ids, count = masks.patches_of(np.where(mask & alpha, m[n], 0))     # one colour is one object, pieces and all
         for k in range(1, count + 1):
             size = (ids == k).sum()
             if size < masks.STRAY:
-                out.append(("I", f"`{n}` colour on {size} px {masks.where(ids == k)} is a stray: it joins the face around it"))
+                out.append(("I", f"`{n}` colour on {size} px {masks.bounds_text(ids == k)} is a stray: it joins the face around it"))
             elif size <= SMALL:
-                out.append(("W", f"`{n}` colour on only {size} px {masks.where(ids == k)}: a slip?"))
+                out.append(("W", f"`{n}` colour on only {size} px {masks.bounds_text(ids == k)}: a slip?"))
 
     wall, top, curved = (wall_mask(m), (m["top"] > 0) & alpha, ((m["round"] > 0) | (m["log"] > 0)) & alpha)
     h = alpha.shape[0]
@@ -193,12 +193,12 @@ def check_marks(alpha, m):
         under = [(wall | curved)[rows[cols == c].max() + 1, c] for c in np.unique(cols) if rows[cols == c].max() + 1 < h]
         paint = [(alpha & ~top)[rows[cols == c].max() + 1, c] for c in np.unique(cols) if rows[cols == c].max() + 1 < h]
         if not any(under) and 2 * sum(paint) < len(np.unique(cols)):    # on unmarked paint it rests on it (solve)
-            out.append(("W", f"`top` {masks.where(patch)} has no `wall`, `round`, `log` or paint under it: it reads as lying flat on the ground"))
+            out.append(("W", f"`top` {masks.bounds_text(patch)} has no `wall`, `round`, `log` or paint under it: it reads as lying flat on the ground"))
         elif curved.any() and sum(under) and np.mean([curved[rows[cols == c].max() + 1, c] for c in np.unique(cols) if rows[cols == c].max() + 1 < h]) > 0.5:
             if ellipse_iou(patch) < ELLIPSE:
-                out.append(("W", f"`top` {masks.where(patch)} caps a `round` but is no ellipse (IoU {ellipse_iou(patch):.2f}): is the cap painted whole?"))
+                out.append(("W", f"`top` {masks.bounds_text(patch)} caps a `round` but is no ellipse (IoU {ellipse_iou(patch):.2f}): is the cap painted whole?"))
         elif len(np.unique(rows)) >= 3 and ellipse_iou(patch) > 0.9:
-            out.append(("W", f"`top` {masks.where(patch)} on a `wall` is an ellipse (IoU {ellipse_iou(patch):.2f}): did you mean `round` under it?"))
+            out.append(("W", f"`top` {masks.bounds_text(patch)} on a `wall` is an ellipse (IoU {ellipse_iou(patch):.2f}): did you mean `round` under it?"))
     walls, count = ndimage.label(wall & ~top)          # where both are painted `top` wins (masks.TIE_BREAK): its wall is under it
     for k in range(1, count + 1):
         patch = walls == k
@@ -206,20 +206,20 @@ def check_marks(alpha, m):
         above = [top[rows[cols == c].min() - 1, c] for c in np.unique(cols) if rows[cols == c].min() > 0]
         capping = (ndimage.binary_dilation(patch, np.ones((3, 3))) & curved).any()    # a round's end cap is a disc
         if not any(above) and not capping and m["thick"] is None and patch.sum() / len(np.unique(rows)) >= 6:
-            out.append((WARNING, f"this `wall` {masks.where(patch)} has no `top` and no thick=: it is a sheet of paper and casts a line when the sun is "
+            out.append((WARNING, f"this `wall` {masks.bounds_text(patch)} has no `top` and no thick=: it is a sheet of paper and casts a line when the sun is "
                                  "beside it. Paint its `top`, or write thick=<px> on the layer (thick=0 says you mean paper)"))
 
     if (~np.isnan(m["swatch"])).any() or m.get("depth_off", np.zeros(1, bool)).any():
         off = m.get("depth_off", np.zeros(alpha.shape, bool))
         if off.any():
-            out.append((ERROR, f"this `stand` colour is not in depth.gpl {masks.where(off)} ({off.sum()} px, ignored): repaint it with a swatch"))
+            out.append((ERROR, f"this `stand` colour is not in depth.gpl {masks.bounds_text(off)} ({off.sum()} px, ignored): repaint it with a swatch"))
         takes = wall | (m["round"] > 0) | (m["trunk"] > 0) | (m[masks.BRANCHES] > 0)
         if not (m["trunk"] > 0).any():                                  # with a trunk they hang on it, and stand where it does
             takes |= (m["crown"] > 0) | (m["tiers"] > 0) | (m["fronds"] > 0)
         stray = ~np.isnan(m["swatch"]) & alpha & ~takes                 # off the paint it is cropped, as every mark
         if stray.any():
             on = [n for n in masks.SHAPES if ((m[n] > 0) & stray).any()] or ["unmarked paint"]
-            out.append((ERROR, f"`stand` {masks.where(stray)} on {', '.join(f'`{n}`' if n in masks.SHAPES else n for n in on)} is not read: "
+            out.append((ERROR, f"`stand` {masks.bounds_text(stray)} on {', '.join(f'`{n}`' if n in masks.SHAPES else n for n in on)} is not read: "
                                "it goes on a `wall`, `round`, `trunk` or `branches`, or on a `crown`, `tiers` or `fronds` with no `trunk`; a lump takes a `foot`"))
 
     marked = np.zeros(alpha.shape, bool)
@@ -228,7 +228,7 @@ def check_marks(alpha, m):
     rest, count = ndimage.label(alpha & ~marked)
     for r in range(1, count + 1):
         if not (ndimage.binary_dilation(rest == r) & ~alpha).any():
-            out.append(("I", f"unmarked paint {masks.where(rest == r)} ({(rest == r).sum()} px) is enclosed by marks: it joins the face it touches most"))
+            out.append(("I", f"unmarked paint {masks.bounds_text(rest == r)} ({(rest == r).sum()} px) is enclosed by marks: it joins the face it touches most"))
     return out
 
 
@@ -251,7 +251,7 @@ def demo():
     m = masks.marks_of(alpha.shape, wall=wall, top=top | floating, round=curved)
     m["round"][27, 10] = 1                                             # overlap with the wall
     m["lost"] = {"top": np.zeros(alpha.shape, bool)}
-    m["lost"]["top"][2:5, 30:34] = True                                # a colour off the paint (unit._marks)
+    m["lost"]["top"][2:5, 30:34] = True                                # a colour off the paint (sheet_reader._marks)
     msgs = check_marks(alpha, m)
     assert any(l == WARNING and "has no paint under it" in s for l, s in msgs), msgs
     assert not any("`round`" in s and ("slip" in s or "stray" in s) for l, s in msgs), msgs
@@ -285,11 +285,11 @@ def demo():
     lid["swatch"][~alpha] = 3.0
     assert not [s for l, s in check_marks(alpha, lid) if s.startswith("`stand`")]
     assert frames_text([0]) == "frame 1" and frames_text([0, 1, 2]) == "frames 1-3" and frames_text([0, 2]) == "frames 1, 3"
-    assert told("smoke", [(ERROR, 0, "x"), (ERROR, 1, "x"), ("E", 0, "y"), (WARNING, None, "z")]) == [(ERROR, "smoke: frames 1-2: x"), (WARNING, "smoke: z")]
+    assert artist_messages("smoke", [(ERROR, 0, "x"), (ERROR, 1, "x"), ("E", 0, "y"), (WARNING, None, "z")]) == [(ERROR, "smoke: frames 1-2: x"), (WARNING, "smoke: z")]
     one = (None, None, None, np.where(alpha, solve.KINDS.index("lump"), 0), [], None, None, None)
     palm = (None, None, None, np.where(alpha, solve.KINDS.index("trunk"), 0), [], None, None, None)
     palm[3][:20] = np.where(alpha[:20], solve.KINDS.index("fronds"), 0)
-    assert made([alpha] * 3, [one, one, palm]) == "frames 1-2 lump; frame 3 trunk + fronds"
+    assert summary([alpha] * 3, [one, one, palm]) == "frames 1-2 lump; frame 3 trunk + fronds"
     # a clean wall (north 0) with one spike and one point sunk under the ground
     north = np.zeros((H, 40))
     north[20, 15] = 5.0                                                # spike: its neighbours sit at 0

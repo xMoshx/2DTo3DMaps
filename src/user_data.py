@@ -1,14 +1,14 @@
-"""A part's User Data tokens (its group's, read by unit.group_tokens()): the vocabulary (GROUP: LIGHT_FLAG,
+"""A part's User Data tokens (its group's, read by sheet_reader.group_tokens()): the vocabulary (GROUP: LIGHT_FLAG,
 SMOKE_FLAG, NORTH_KEY; DESIGN.md, What goes in), its parse (flags(), number(), north_of()), and unknown(), the tokens a
-vocabulary does not hold. unit.declared() turns a part's tokens into the Unit's typed fields; nothing else reads them.
-HEIGHT_KEY is a tile atlas's `wall` layer token (unit.read), not a group's.
+vocabulary does not hold. sheet_reader.declared() turns a part's tokens into the Unit's typed fields; nothing else reads them.
+HEIGHT_KEY is a tile atlas's `wall` layer token (sheet_reader.read), not a group's.
 """
 
 LIGHT_FLAG = "light"   # a part's group User Data token: the part is light, not a surface, so it gets no face map;
-                       # on an actor's `Glow` layer (unit.LAYER_TOKENS): what it marks is, the rest of the sheet is a surface
+                       # on an actor's `Glow` layer (sheet_reader.LAYER_TOKENS): what it marks is, the rest of the sheet is a surface
 SMOKE_FLAG = "smoke"   # ... the part is a column of smoke you see through: shaded, no self shadow, casts as a solid
 NORTH_KEY = "north"                # ... north=<px>: the part has no foot (smoke over a fire): it rises from that north (stand_at())
-GROUP = (LIGHT_FLAG, SMOKE_FLAG, NORTH_KEY + "=")    # every token a group takes; any other stops the sheet (unit.read)
+GROUP = (LIGHT_FLAG, SMOKE_FLAG, NORTH_KEY + "=")    # every token a group takes; any other stops the sheet (sheet_reader.read)
 HEIGHT_KEY = "height"  # a tile atlas's `wall` layer: height=<px>, how tall its walls stand above the floor
 
 

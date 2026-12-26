@@ -1,7 +1,7 @@
 # How to mark a sprite
 
 How to mark a sheet so it is lit, shaded and shadowed right. **Marks** are hidden layers, **tokens** are User Data text.
-If this page and the code disagree, the code wins: the docstrings of `src/infer_faces.py` (marks) and `src/config.py` (settings).
+If this page and the code disagree, the code wins: the docstrings of `src/face_maps.py` (marks) and `src/config.py` (settings).
 
 **In a hurry:** find your object in [Recipes](#recipes-marks-that-work-together), paint its marks, save, bake, read what the bake prints.
 
@@ -67,7 +67,7 @@ unmarked paint under 12 px or closed in by marks, joins its neighbour.
 | `Depth` | `depth.gpl` swatches, for what bends off the body (a leg stepping back): in front (`-`), behind (`+`). Unpainted = the body plane. Any other colour stops the sheet | actors |
 | `plan` | the sheet lies on the floor (its presence counts) | floors, decals, terrain |
 | `Height` | `height.gpl` swatches: px above or below the floor | `plan` sheets |
-| `tones` | water palette: one px per `plan.TONE_SLOTS` name, first row of a water row's column-0 tile | tile atlases |
+| `tones` | water palette: one px per `top_down.TONE_SLOTS` name, first row of a water row's column-0 tile | tile atlases |
 | `Spread` | greys: where a tile that grows over another shows. Black first, white last, unpainted never. For an engine that blends its ground by a noise; the bake only carries it | tile atlases |
 | `foliage` | does nothing yet; tree leaves are `crown`, `tiers` or `fronds` | props |
 
@@ -154,7 +154,7 @@ stands on the canvas's bottom row. On a prop, paint under it stops the bake; a c
 |---|---|
 | `wall` | `thick=<px>`; on a tile atlas `height=<px>` (the `top` stands there, the `wall` hangs one tile below) |
 | `ribs` | `count=` `deep=` `width=` `droop=` `dip=` (Place and body marks, above) |
-| `plan` | `tile=<px>` (column = corner bitmask, `plan.TILE_CORNERS`; row = variant); `variety=<row,row>` (rows whose columns are variants) |
+| `plan` | `tile=<px>` (column = corner bitmask, `top_down.TILE_CORNERS`; row = variant); `variety=<row,row>` (rows whose columns are variants) |
 
 ### By sheet kind
 
@@ -165,7 +165,7 @@ stands on the canvas's bottom row. On a prop, paint under it stops the bake; a c
 | Effect | under `effects` | `Glow` | emission, a light a frame; no depth |
 | Texture | under `textures` | a frame per shape, not touching | its paint as `<sheet>.png` (never edit it) |
 | Floor, decal | any, with a `plan` layer | `Height` where not flat | height, normal |
-| Tile atlas | any, with a `plan` layer that says `tile=` | the rules of `plan.TILE_CORNERS` | its paint as `<sheet>.png`, height, normal, tones |
+| Tile atlas | any, with a `plan` layer that says `tile=` | the rules of `top_down.TILE_CORNERS` | its paint as `<sheet>.png`, height, normal, tones |
 
 Folders under `skip` are not baked.
 
@@ -188,7 +188,7 @@ Folders under `skip` are not baked.
 **Read what the bake prints.** One line says what it made (`oak: frames 1-3 trunk + crown`): is it what you meant? Errors and warnings
 name the part, frame and pixels, and repeat until fixed. "2DTo3DMaps fault, not your marks" is not yours: report it.
 
-**The `--check` picture** (`.2DTo3DMaps/preview/infer_<name>.png`), top to bottom: the paint; what solved each pixel (`wall` red, `top` yellow, `round`
+**The `marks` picture** (`.2DTo3DMaps/preview/marks_<name>.png`), top to bottom: the paint; what solved each pixel (`wall` red, `top` yellow, `round`
 blue, `log` cyan, `facet` white, `branches` brown, smoke green, lump purple, lump hung on something pink, `foot` light green, `dome` orange); which
 of it no mark said; what casts, seen from the side; the normals, on disk and new; both under three suns. Lint: **E** fix, **W** fix or know why, **I** info.
 
@@ -286,4 +286,4 @@ Tip: drop both `.gpl` files into the Presets folder (palette Presets → Open Fo
   Cels shrink to content on their own when you erase.
 - **Re-time one part** of a multi-part prop: its parts share one timeline.
 - **Edit `Faces~/` / `Maps~/` / exported `<sheet>.png`**: outputs, rewritten every bake.
-- **Bulk edits by hand across many sheets**: `aseio.write_layer` writes a mark layer from numpy, and refuses if the visible paint changes.
+- **Bulk edits by hand across many sheets**: `aseprite.write_layer` writes a mark layer from numpy, and refuses if the visible paint changes.

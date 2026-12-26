@@ -1,5 +1,5 @@
 """Score for inferred face maps: how much of the paint's own shading the solved form explains.
-Read-only, it only reports; infer_faces.run() calls it, --diff and --review show it.
+Read-only, it only reports; face_maps.run() calls it, --diff and --review show it.
 
 The paint is split into ramp regions (detail.ramp_ids) (8-connected paint of one colour ramp, at least MIN px). The sheet's
 painted light is fitted by least squares over every frame (one painter, one light): inside each region,
@@ -7,17 +7,17 @@ luminance minus its mean = (form normal minus its mean) . v. The score r is the 
 0 = the form explains none of the shading inside the ramps, 1 = all of it. Only the form is scored: the final
 normals carry the paint's light already (detail.painted), so they would grade their own answer.
 
-The light is fitted, not fixed: older art predates the pixel-artist's top-left rule. Only lights above the
+The light is fitted, not fixed: sheets are painted under different lights. Only lights above the
 ground are allowed (no sun is under it): when the best fit falls below, the best one on the horizon is taken
 and the sheet is flagged CLAMPED (the art or the form disagrees with any sun). The same light drives
-detail.painted() through light2d(). ponytail: boxes have 2-3 normal directions, so their fitted light is
+detail.painted() through light2d(). known limit: boxes have 2-3 normal directions, so their fitted light is
 loose and the clamp can fire for that alone.
 """
 import numpy as np
 from scipy import ndimage
 
 import detail
-import solid
+import raycaster
 
 MIN = 20        # px: a ramp region this big is scored; smaller ones are specks
 DROP = 0.05     # a sheet whose score falls more than this below the snapshot's warns in --diff
@@ -41,7 +41,7 @@ def centred(rgb, alpha, pic):
 
 def up_axis():
     """The picture-frame vector u with u . v = v's world up component (inverse of picture_normal)."""
-    t = np.radians(solid.TILT_DEG)
+    t = np.radians(raycaster.TILT_DEG)
     return np.array([0.0, np.cos(t), np.sin(t)])
 
 
@@ -114,7 +114,6 @@ def demo():
     assert np.allclose(light2d(score([(rgb, alpha, pic)]), None), s["light"][:2] / np.hypot(*s["light"][:2]))
     flat = np.where(alpha[..., None], 100.0, 0.0) * np.ones(3)
     assert score([(flat, alpha, pic)])["r"] is None
-    print("score_faces demo: ok")
 
 
 if __name__ == "__main__":

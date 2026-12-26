@@ -126,7 +126,7 @@ class _Build:
         self.own[mask] = len(self.things)
         self.things.append(thing)
         if says:
-            self.notes.append(f"{says} {masks.where(mask)} axis n={thing.axis:.1f} ({2 * thing.deep:.0f} deep)")
+            self.notes.append(f"{says} {masks.bounds_text(mask)} axis n={thing.axis:.1f} ({2 * thing.deep:.0f} deep)")
 
     def carrier(self, p):
         """The number of the solid p stands on: the one right under it, touching along half or more of the narrower of the
@@ -138,7 +138,7 @@ class _Build:
         on = under >= 0
         if not on.any():
             return None
-        k = masks.most(under[on])
+        k = masks.most_common(under[on])
         wide = (axis[np.unique(rows[on])] == self.things[k].at(np.arange(axis.shape[1]))).any(0).sum()
         return k if 2 * on.sum() >= min(len(cols), wide) else None
 
@@ -266,9 +266,9 @@ class _Build:
         base, axis, how = p.rises[r], None, "stands"
         painted = self.swatch[part][~np.isnan(self.swatch[part])]
         if painted.size:
-            base, how = self.drawn[part].min() - masks.most(painted), f"stand n={masks.most(painted):.0f}"
+            base, how = self.drawn[part].min() - masks.most_common(painted), f"stand n={masks.most_common(painted):.0f}"
             if base < 0:
-                self.notes.append(f"error `stand` puts this `round` {masks.where(part)} {-base:.0f} px under the ground: use a smaller swatch")
+                self.notes.append(f"error `stand` puts this `round` {masks.bounds_text(part)} {-base:.0f} px under the ground: use a smaller swatch")
                 base = 0.0
         elif (under := self.carrier(part)) is not None:
             axis, how = float(self.things[under].at(np.nonzero(part)[1].mean())), "on the middle of what carries it"
@@ -277,7 +277,7 @@ class _Build:
         stack = self.stack(r, axis)
         self.ends(stack, r)
         self.add(whole, stack)
-        self.notes.append(f"round {masks.where(part)} axis n={axis:.1f} ({how})")
+        self.notes.append(f"round {masks.bounds_text(part)} axis n={axis:.1f} ({how})")
 
     def ends(self, stack, r):
         """Where round r's solid stops: at its cap, on up behind what hides its top, down into what it stands on."""
@@ -292,7 +292,7 @@ class _Build:
             y = rows[0] - 1
             hides = rounds[y][first & (rounds[y] > 0)]
             if hides.size:
-                y = np.nonzero(rounds == masks.most(hides))[0].min()
+                y = np.nonzero(rounds == masks.most_common(hides))[0].min()
             else:
                 while covered(y):
                     y -= 1
@@ -308,7 +308,7 @@ def build(alpha, placed, facet, swatch):
     b = _Build(alpha, placed, facet, swatch)
     lowest_first = lambda ids: sorted(_ids(ids), key=lambda k: np.nonzero(ids == k)[0].max(), reverse=True)
     roofs, count = ndimage.label(facet > 0, TOUCH)                     # facets that touch are one roof
-    on_wall = {g: masks.most(b.wall[1:][q[:-1]]) for g in range(1, count + 1) if (q := _over(b.wall > 0) & (roofs == g)).any()}
+    on_wall = {g: masks.most_common(b.wall[1:][q[:-1]]) for g in range(1, count + 1) if (q := _over(b.wall > 0) & (roofs == g)).any()}
     for k in lowest_first(b.wall):
         if k not in b.boxes:                                           # else it turned off one before it
             b.box(k)
@@ -471,7 +471,6 @@ def demo():
     blade[4:10, 9:11] = True
     cast = solve.solve(box | post | dial | ledge | top | blade, masks.marks_of(a.shape, wall=box, top=ledge + 2 * top, round=post + 2 * dial))[7]
     assert (cast[1][4:20, 9] > 0).all() and cast[1][10, 4] == 0, cast[1][:20, 9]
-    print("blocks.py demo ok")
 
 
 if __name__ == "__main__":

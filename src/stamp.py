@@ -264,4 +264,3 @@ def demo():
         raise AssertionError("an address passed for a value")
     except ValueError:
         pass
-    print("stamp.py demo ok")

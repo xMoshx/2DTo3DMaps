@@ -1,14 +1,14 @@
 """Do a frame's maps hold the solids they were made from?
 
-A mark builds a solid (shapes.Solid) and every map is read off it, but the game only ever gets the maps. told() casts both on the
+A mark builds a solid (shapes.Solid) and every map is read off it, but an engine only ever gets the maps. mismatch_note() casts both on the
 ground at a few suns and says where the two shadows part: a solid the maps cannot hold, or a pixel that took another's slice.
-Only an upright solid can part from its maps: any other is stored as its own pixels see it. bare() is the paint no solid stands
+Only an upright solid can part from its maps: any other is stored as its own pixels see it. formula_paint() is the paint no solid stands
 behind yet, where a formula still writes the maps.
 
-side() draws the same matter as you would see it from the side: the picture to judge a solid by (infer_faces.py's `side` row).
+side_view() draws the same matter as you would see it from the side: the picture to judge a solid by (face_maps.py's `side` row).
 
-    python src/proof.py                          # demo(): the self-check
-    python src/proof.py <folder or sheet> ...    # every prop there: what the check measures, and the bare paint by what solved it
+    python src/check_solids.py                          # demo(): the self-check
+    python src/check_solids.py <folder or sheet> ...    # every prop there: what the check measures, and the bare paint by what solved it
 """
 
 import numpy as np
@@ -21,7 +21,7 @@ SUNS = ((1.0, 0.1, 0.36), (-1.0, 0.1, 0.36), (0.5, -0.5, 0.5), (-0.3, -0.8, 1.5)
 FINE = 3            # samples a px of height: under a low sun a px of it is nearly three of shadow
 NEAR = 1            # px: the two shadows' edges may be this far apart
 APART = 0.05        # ... and more of the shadow than this share past that is told; under it a thing hides a little of another's back
-AIR = 40, 40, 48    # side()'s ground, infer_faces.BG
+AIR = 40, 40, 48    # side_view()'s ground, face_maps.BG
 LEAST = 12          # ... if it is this many px at least: a smaller patch does not show
 
 
@@ -95,7 +95,7 @@ def shadows(m):
     return [_ground(spans, sun) for sun in SUNS]
 
 
-def apart(m):
+def shadow_difference(m):
     """-> (px of the solids' shadow the maps leave out, px their pixels cast that no solid does, the shadow's px), all suns together."""
     grown = lambda s: ndimage.binary_dilation(s, np.ones((3, 3)), iterations=NEAR)
     out = np.zeros(3, int)
@@ -104,9 +104,9 @@ def apart(m):
     return tuple(int(v) for v in out)
 
 
-def told(m):
+def mismatch_note(m):
     """solve()'s note when a frame's maps do not hold its solids."""
-    missing, extra, whole = apart(m)
+    missing, extra, whole = shadow_difference(m)
     says = [f"{n / max(whole, 1):.0%} of it {what}" for n, what in ((missing, "is missing"), (extra, "comes from no solid"))
             if n > max(APART * whole, LEAST * len(SUNS))]
     return [f"warning the maps' shadow is not the solids': {', '.join(says)}"] if says else []
@@ -127,11 +127,11 @@ def _points(meshes):
     return np.concatenate(out)
 
 
-def side(rgb, m, meshes=()):
+def side_view(rgb, m, meshes=()):
     """What casts, seen straight from the east: north to the right, the ground at the foot -> (H, W, 3) uint8, W the frame's, on what stands
     there most in the middle. Each spot shows the paint of what is nearest, darker the further away; what only a mesh holds, the mean
     colour of its height. rgb: the frame's paint; m: its alpha, drawn, north, back, cast and hollow (a solve._Maps, or the same by name);
-    meshes: cast_shape.py's."""
+    meshes: shadow_mesh.py's."""
     h, w = m.alpha.shape
     img = np.tile(np.array(AIR, np.uint8), (h, w, 1))
     x, z, n0, n1, y = _join((_slices(m, m.alpha) if m.cast is not None else []) + _slabs(m))
@@ -155,7 +155,7 @@ def side(rgb, m, meshes=()):
     return img
 
 
-def bare(m):
+def formula_paint(m):
     """(H, W) bool: the paint whose maps a formula wrote, with no solid to read them off."""
     return m.alpha & (m.shows < 0)
 
@@ -168,22 +168,22 @@ def main(roots):
 
     import bake
     import solve
-    import unit
+    import sheet_reader
 
     total, kinds, paint, worst = np.zeros(3, int), collections.Counter(), 0, []
     for path in bake.sheets(roots):
-        if not unit.is_prop(path):
+        if not sheet_reader.is_prop(path):
             continue
         with contextlib.redirect_stdout(io.StringIO()):
-            units = [u for part in unit.baked_parts(path) if (u := unit.read(path, part)) is not None and not (u.plan or u.light or u.smoke)]
+            units = [u for part in sheet_reader.baked_parts(path) if (u := sheet_reader.read(path, part)) is not None and not (u.plan or u.light or u.smoke)]
         for u in units:
             for i, frame in enumerate(u.frames):
                 m = solve.fill(frame[..., 3] > 0, u.marks[i], data={k: layer[i] for k, layer in (u.data or {}).items()})
-                found, off = apart(m), bare(m)
+                found, off = shadow_difference(m), formula_paint(m)
                 total += found
                 paint += int(m.alpha.sum())
                 kinds.update(solve.KINDS[k] for k in m.kind[off])
-                worst.append((max(found[:2]) / max(found[2], 1), f"{bake.stem(path)}{'.' + u.part if u.part else ''} frame {i + 1}", found))
+                worst.append((max(found[:2]) / max(found[2], 1), f"{bake.sheet_name(path)}{'.' + u.part if u.part else ''} frame {i + 1}", found))
     for share, name, (missing, extra, whole) in sorted(worst, reverse=True)[:12]:
         print(f"{share:6.1%}  {name}: {missing} px missing, {extra} from no solid, of {whole}")
     print(f"{len(worst)} frames: {total[0] / max(total[2], 1):.2%} of the solids' shadow missing, {total[1] / max(total[2], 1):.2%} from no solid")
@@ -200,26 +200,26 @@ def demo():
     alpha = crown | post
     marks = masks.marks_of(alpha.shape, trunk=post & ~crown, crown=crown)
     m = solve.fill(alpha, marks)
-    missing, extra, whole = apart(m)
-    assert whole > 1000 and max(missing, extra) < 0.02 * whole and not told(m), (missing, extra, whole)
-    assert not bare(m).any() and not any("shadow" in n for n in m.notes)
+    missing, extra, whole = shadow_difference(m)
+    assert whole > 1000 and max(missing, extra) < 0.02 * whole and not mismatch_note(m), (missing, extra, whole)
+    assert not formula_paint(m).any() and not any("shadow" in n for n in m.notes)
     half = m.cast[1].copy()
     m.cast[1] = half * 0.4
-    assert "is missing" in told(m)[0]
+    assert "is missing" in mismatch_note(m)[0]
     m.cast[1] = half * 2
-    assert "comes from no solid" in told(m)[0]
+    assert "comes from no solid" in mismatch_note(m)[0]
     m.cast[1] = half
     paint = np.where(crown[..., None], (40, 160, 40), (120, 80, 40))
-    seen = side(paint, m)
+    seen = side_view(paint, m)
     there = (seen != AIR).any(-1)
     wide = there.sum(1)
     assert (there == there[:, ::-1]).all() and abs(wide.max() - shapes.CROWN_DEEP * 37) <= 3, wide.max()    # even, as deep as it is
     assert seen[wide.argmax(), 30, 1] > seen[wide.argmax(), 30, 0] and seen[-1, 30, 0] > seen[-1, 30, 1]                    # green over brown
     arm = np.array([(x, m.cast[0][crown][0] + n, z) for x in (28, 32) for n in (0, 25) for z in (30, 33)], float)      # a beam to the back
-    assert (side(paint, m, [(arm, [(0, 2, 3), (4, 6, 7)])]) != AIR).any(-1)[70 - 32, 52]
+    assert (side_view(paint, m, [(arm, [(0, 2, 3), (4, 6, 7)])]) != AIR).any(-1)[70 - 32, 52]
     sack = np.hypot((X - 30) / 20, (Y - 50) / 15) <= 1                  # a lump is stored as its own pixels see it: nothing to part
     m = solve.fill(sack)
-    assert shadows(m) == [] and not bare(m).any() and len(m.things) == 1
+    assert shadows(m) == [] and not formula_paint(m).any() and len(m.things) == 1
 
 
 if __name__ == "__main__":

@@ -94,7 +94,7 @@ The last line writes `samples/.2DTo3DMaps/preview/sun_oak.gif`: the oak under a 
 | `solid` | `<name>.glb` | real shadows in a 3D engine: put the mesh under the sprite and let only its shadow show |
 
 `Maps~/` holds the same in 2DTo3DMaps' own packed maps, which say more (which paint is smoke, where a lamp stands, how far a solid runs
-behind its drawing). **[docs/FORMAT.md](docs/FORMAT.md)** has every channel, and how to read it in a shader; `src/light.py` is that shader, written
+behind its drawing). **[docs/FORMAT.md](docs/FORMAT.md)** has every channel, and how to read it in a shader; `src/shader.py` is that shader, written
 out in plain Python.
 
 ## Commands

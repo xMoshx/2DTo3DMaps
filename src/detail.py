@@ -1,10 +1,10 @@
 """The detail inside a solved form, from the paint: normals only, never depth.
 
 painted() leans a pixel toward the sheet's painted light where its paint is brighter than its colour ramp around it
-(shading(), ramp_blur(); the light fitted by score_faces.py, LIGHT when it can't be). edges() bevels every edge of
+(shading(), ramp_blur(); the light fitted by shading_score.py, LIGHT when it can't be). edges() bevels every edge of
 the paint: a change of colour ramp, or EDGE_STEPS ranks within one, tilts both sides toward it; a smaller step is
-texture, a weaker 1 px groove. ramp_ids() is the ramp regions both read (and score_faces' r). picture_normal() turns
-a world normal into the picture frame, encode() packs a solved frame into the face map's encoding (solid.save_faces).
+texture, a weaker 1 px groove. ramp_ids() is the ramp regions both read (and shading_score's r). picture_normal() turns
+a world normal into the picture frame, encode() packs a solved frame into the face map's encoding (raycaster.save_faces).
 """
 
 import functools
@@ -13,7 +13,7 @@ import numpy as np
 from scipy import ndimage
 from scipy.sparse.csgraph import connected_components
 
-import solid
+import raycaster
 
 SHADE = 0.25        # how hard the painted light tilts a normal (1 = 45 deg per standard deviation of the paint's detail)
 DETAIL = 1.0        # px: brightness is blurred this much first, so one stray pixel is no bump
@@ -31,7 +31,7 @@ LIGHT = np.array([-1.0, 1.0]) / np.sqrt(2)    # picture (right, up): the painted
 
 def picture_normal(n):
     """World normal -> picture frame (right, up the picture, at the viewer)."""
-    t = np.radians(solid.TILT_DEG)
+    t = np.radians(raycaster.TILT_DEG)
     return np.stack([n[..., 0], n[..., 1] * np.sin(t) + n[..., 2] * np.cos(t),
                      -n[..., 1] * np.cos(t) + n[..., 2] * np.sin(t)], -1)
 
@@ -39,7 +39,7 @@ def picture_normal(n):
 def ramp_blur(lum, chroma, alpha, sigma):
     """Gaussian blur of lum in which a pixel sees only paint of its own colour ramp: each neighbour weighs
     exp(-(chroma distance / RAMP)^2), so a berry on a leaf or moss on a stone is not part of the leaf's or
-    stone's light. ponytail: one numpy pass per offset, 2 sigma wide; fine at 224 px."""
+    stone's light. known limit: one numpy pass per offset, 2 sigma wide; fine at 224 px."""
     r = int(np.ceil(2 * sigma))
     h, w = lum.shape
     pad = lambda x: np.pad(x, [(r, r), (r, r)] + [(0, 0)] * (x.ndim - 2))
@@ -79,7 +79,7 @@ def _shading(rgb, alpha, shape):
 
 def painted(pic, rgb, alpha, light=LIGHT):
     """Picture normals tilted by the paint's light: brighter than its ramp around it leans toward light (the
-    painted sun as a unit picture direction (right, up): the sheet's fitted one, score_faces.light2d, or LIGHT),
+    painted sun as a unit picture direction (right, up): the sheet's fitted one, shading_score.light2d, or LIGHT),
     darker away, fading out towards the rim. Geometry gives the form, paint the detail inside it; north and back
     are untouched, so shadows keep the geometry's outline. 3/4 sheets only: a plan sheet takes no paint detail."""
     lean = np.hypot(pic[..., 0], pic[..., 1])
@@ -142,21 +142,21 @@ def edges(pic, rgb, alpha, north, steps=EDGE_STEPS, texture=TEXTURE):
 
 
 def encode(alpha, north, back, pic, body=None):
-    """Solved maps -> (H, W, 5) uint8, the same as solid.Render.faces: the art normal and depth north in
+    """Solved maps -> (H, W, 5) uint8, the same as raycaster.Render.faces: the art normal and depth north in
     RGBA, the encoded back depth in the fifth channel. body (solve()'s cast): two more where it is finite, its axis's north
-    (0 off it: plain depth) and its half depth: 1 to solid.REACH_MAX on a slice, solid.EMPTY on a row with none, 0
+    (0 off it: plain depth) and its half depth: 1 to raycaster.REACH_MAX on a slice, raycaster.EMPTY on a row with none, 0
     on paint that a mesh casts for (NaN: `fronds` with `ribs`)."""
-    t = np.radians(solid.TILT_DEG)                                     # art_normals tilts model -> picture; undo it
-    normal = np.stack([pic[..., 0], (pic[..., 1] * np.sin(t) - pic[..., 2] * np.cos(t)) * solid.K,
+    t = np.radians(raycaster.TILT_DEG)                                     # art_normals tilts model -> picture; undo it
+    normal = np.stack([pic[..., 0], (pic[..., 1] * np.sin(t) - pic[..., 2] * np.cos(t)) * raycaster.K,
                        pic[..., 1] * np.cos(t) + pic[..., 2] * np.sin(t)], -1)
-    codes = [np.where(alpha, solid.north_code(back / solid.S), 0)]
+    codes = [np.where(alpha, raycaster.north_code(back / raycaster.S), 0)]
     if body is not None:
         axis, half = np.isfinite(body[0]) & alpha, np.isfinite(body[1]) & alpha
-        codes += [np.where(axis, solid.north_code(np.nan_to_num(body[0]) / solid.S), 0),
-                  np.where(half, np.clip(np.round(np.nan_to_num(body[1]) / solid.S / solid.NORTH_MAX * 255), 1, solid.REACH_MAX), 0)]
-        codes[-1] = np.where(alpha & (body[1] == 0), solid.EMPTY, codes[-1])
+        codes += [np.where(axis, raycaster.north_code(np.nan_to_num(body[0]) / raycaster.S), 0),
+                  np.where(half, np.clip(np.round(np.nan_to_num(body[1]) / raycaster.S / raycaster.NORTH_MAX * 255), 1, raycaster.REACH_MAX), 0)]
+        codes[-1] = np.where(alpha & (body[1] == 0), raycaster.EMPTY, codes[-1])
     codes = [c.astype(np.uint8) for c in codes]
-    out = np.concatenate([solid.art_normals(normal, alpha, north / solid.S), np.stack(codes, -1)], -1)
+    out = np.concatenate([raycaster.art_normals(normal, alpha, north / raycaster.S), np.stack(codes, -1)], -1)
     out[~alpha, :3] = 0                                                # art_normals packs a zero normal as grey
     return out
 
@@ -164,7 +164,7 @@ def encode(alpha, north, back, pic, body=None):
 def demo():
     """Self-check: paint leans the sphere's normals (painted()), edges groove and rim (edges())."""
     import shapes                                                      # the sphere's normals; shapes never imports detail
-    alpha = solid.sphere()
+    alpha = raycaster.sphere()
     mid = np.nonzero(alpha[:, 29])[0].max() - 14
     pic = picture_normal(shapes.shape(alpha)[2])
     rgb = np.zeros((60, 60, 3)) + (60, 140, 60)                       # a green sphere painted flat...
@@ -195,7 +195,7 @@ def demo():
     deep[:, 10:] = 10.0                                                # blue is 10 px further back: only red rounds
     e = edges(flat_, rb, sq, deep)
     assert e[10, 9, 0] > full and (e[10, 10] == flat_[10, 10]).all()
-    two = np.full((8, 64, 4), (200, 40, 40, 255), np.uint8)                # a change of colour bevels (a plan sheet gets none: plan.demo)
+    two = np.full((8, 64, 4), (200, 40, 40, 255), np.uint8)                # a change of colour bevels (a plan sheet gets none: top_down.demo)
     two[:, 1::4] = (40, 40, 200, 255)
     assert edges(np.dstack([np.zeros((8, 64, 2)), np.ones((8, 64))]), two[..., :3].astype(float), two[..., 3] > 0,
                  np.zeros((8, 64)))[..., 0].any()

@@ -1,11 +1,11 @@
 """The bake: every sheet's final lighting maps, in canvas space, for any engine to place.
 
     python 2DTo3DMaps bake                      # every stale sheet the settings name (config.py)
-    python 2DTo3DMaps bake Art/Props/Lab        # only these folders (from the settings' own, or absolute)
+    python 2DTo3DMaps bake Art/Props/Trees      # only these folders (from the settings' own, or absolute)
     python 2DTo3DMaps bake --force ...          # stale or not
     python 2DTo3DMaps bake --status out.txt     # for an editor to show, one '<kind><TAB>sheet<TAB>text' a row:
                                         #   ok, failed (with why), line (what the solve made, when it changed),
-                                        #   error / warning (the artist's marks: check_faces), lint (an --audit miss)
+                                        #   error / warning (the artist's marks: check_marks), lint (an --audit miss)
 
 For each sheet (an .aseprite, or a .png whose file is its one canvas) it writes, beside it in Maps~/:
     <sheet>[.<part>]_normal.png     tangent-space normals, RGB = xyz * 0.5 + 0.5, A = 255
@@ -17,19 +17,19 @@ For each sheet (an .aseprite, or a .png whose file is its one canvas) it writes,
                                     on `fronds` with `ribs` lines (G SHAPED) R the same, B how many px a ray from there may run before it is
                                     out of the mesh that casts for them (_shape.json); elsewhere the depth texel
     <sheet>[.<part>]_emission.png   R glows, G catches a glint; only when something does
-    <sheet>[.<part>]_lights.json    each frame's main light, a prop's only (lights.py); only when something glows
-    <sheet>[.<part>]_shape.json     each frame's closed mesh that casts in its paint's place (cast_shape.py); only on a sheet with
+    <sheet>[.<part>]_lights.json    each frame's main light, a prop's only (glow_light.py); only when something glows
+    <sheet>[.<part>]_shape.json     each frame's closed mesh that casts in its paint's place (shadow_mesh.py); only on a sheet with
                                     a mark that has a recipe there
-    <sheet>_height.png              a top-down (plan) sheet's only: R plan.HEIGHT_ZERO + height in art px, G its `Spread` layer or 0
+    <sheet>_height.png              a top-down (plan) sheet's only: R top_down.HEIGHT_ZERO + height in art px, G its `Spread` layer or 0
                                     (unused), B 255 on its `top` and `wall` marks, else 0
     <sheet>_tones.png               a tile atlas with a `tones` layer only: its water palette, one row per atlas row
 one canvas per frame side by side, top row first, the same layout as Faces~. A grouped sheet (a fire's logs, flame and
 smoke, a character's body and arms) gets one set per part (its top-level groups); a part tagged `light` gets its emission only. Depth: prop texels are
 round((north + NORTH_ZERO) / NORTH_MAX * 255) with A = SOLID or FLAT, TRANSLUCENT
 over a part whose group says `smoke`, and G = HOLLOW under the hidden `hollow` layer. A floor
-sheet (its hidden `plan` layer, plan.plan_map) is top-down and gets no depth map: a height map
+sheet (its hidden `plan` layer, top_down.plan_map) is top-down and gets no depth map: a height map
 instead (plan_height, from its hidden `Height` layer); its
-normal is its height's form alone (plan.plan_map: shape from height, colour from paint). A character is
+normal is its height's form alone (top_down.plan_map: shape from height, colour from paint). A character is
 solved here, with no Faces~ map (actors.py), measured from the sheet's `ground` slice (its bottom edge is where the feet
 stand; one without it fails, a PNG uses its bottom row).
 
@@ -43,9 +43,9 @@ Maps~/<sheet>.stamp also holds `ground`, the row bake.py measured from (an engin
 against it). Freshness (stamp.py): the stamp holds a `faces` digest (the sheet plus what its face solve ran) and a
 `maps` digest (the sheet, its Faces~ maps and what its bake ran), each with its dependency names (`faces_deps`,
 `maps_deps`). Each Faces~ map also carries its own `solved` record; a stale `faces`, or any face map whose record
-is not this digest (copied, half-solved, or solved for older paint), re-solves the sheet's Faces~ (infer_faces.py) first; only sheets that already have a face map are
-solved (a new sheet's first map is written by infer_faces.py --write). The solve's account goes in the stamp too: `made`, what
-it made of each frame (check_faces.made), and `says`, the artist's errors and warnings (check_faces.told). Every bake reports
+is not this digest (copied, half-solved, or solved for older paint), re-solves the sheet's Faces~ (face_maps.py) first; only sheets that already have a face map are
+solved (a new sheet's first map is written by face_maps.py --write). The solve's account goes in the stamp too: `made`, what
+it made of each frame (check_marks.summary), and `says`, the artist's errors and warnings (check_marks.artist_messages). Every bake reports
 the `says` of every sheet it looks at, fresh or not, so they repeat until fixed; `made` only when it changed. Maps are baked
 either way. After baking, check_maps.py checks the sheet's maps against its paint; a failure leaves the sheet unstamped and failed.
 """
@@ -62,25 +62,25 @@ import numpy as np
 from PIL import Image
 
 import actors
-import aseio
+import aseprite
 import blocks
-import cast_shape
-import check_faces
+import shadow_mesh
+import check_marks
 import detail
 import config
-import infer_faces
-import lights
+import face_maps
+import glow_light
 import masks
-import plan as plan_
-import solid
+import top_down
+import raycaster
 import solve
 import stamp
-import unit as unit_
+import sheet_reader
 
 
 # ---------------------------------------------------------------------- depth encoding ---
 NORTH_MAX = 2.0           # world depth a texel spans
-NORTH_ZERO = solid.NORTH_ZERO       # every texel is offset by this: a front may stand south of its ground line
+NORTH_ZERO = raycaster.NORTH_ZERO       # every texel is offset by this: a front may stand south of its ground line
 PPU = 32.0                # art px per world unit
 # Depth alpha, what kind of depth a texel is; 64 apart so a reader takes the nearest.
 SOLID, TRANSLUCENT, FLAT = 255, 64, 0      # 192 and 128 are free: the leaf and the actor kind, both SOLID now
@@ -90,7 +90,7 @@ SOLID, TRANSLUCENT, FLAT = 255, 64, 0      # 192 and 128 are free: the leaf and 
 HOLLOW = 255              # green: a cage, its front and back cast with no sides between; 0 a solid
 LEVEL = 64                # green of a body map: the texel is a level slice (shapes.Stack), solid
 TALL = 80                 # ... whose upper edge is the solid's front, its top out of sight: it stands as much higher as it is half deep
-SHAPED = 240              # ... or paint a mesh of its own casts for (cast_shape.py): it casts nothing itself
+SHAPED = 240              # ... or paint a mesh of its own casts for (shadow_mesh.py): it casts nothing itself
 SPREAD = 4                # texels depth grows past the art; a caster's corner on one reads its own cell instead
 #   Every channel is copied, kind included, so a corner reads its neighbour's whole texel.
 #   Spread texels are padding, not surface: the sheet's alpha is the silhouette, and a reader asking whether
@@ -106,7 +106,7 @@ BUMP_SLOPES, BUMP_TILTS = (0.25, 0.6), (12.0, 24.0)
 FLAT_NORMAL = (128, 128, 255, 255)
 
 
-DEMOS = ("config", "ase", "aseio", "lights", "user_data", "unit", "shapes", "sorting", "blocks", "rocks", "solve", "proof", "detail", "plan", "actors", "infer_faces", "stamp", "check_maps", "light", "export", "preview")    # self_check()'s, after bake.py's own
+DEMOS = ("config", "ase_format", "aseprite", "glow_light", "user_data", "sheet_reader", "shapes", "supports", "blocks", "facets", "solve", "check_solids", "detail", "top_down", "actors", "face_maps", "stamp", "check_maps", "shader", "export", "preview")    # self_check()'s, after bake.py's own
 
 
 def relief(px):
@@ -190,11 +190,11 @@ def prop_depth(faces, back, translucent=False, hollow=None, body=False, shaped=N
     """A prop part's depth from its solid: front north from the face map, back north and the flat marker from
     the back strip. A translucent part is TRANSLUCENT all over. hollow (a bool mask): those pixels' green is HOLLOW.
     body: the body map instead (what casts and shades itself): where the back strip holds an axis (its green: solve()'s
-    cast) that axis and a slice's half depth, green LEVEL (solid.EMPTY: 0, no slice); elsewhere the depth texel.
+    cast) that axis and a slice's half depth, green LEVEL (raycaster.EMPTY: 0, no slice); elsewhere the depth texel.
     shaped: (H, W) px, on the paint a mesh casts for (half depth 0): how many px a ray from there
     may run before it is out of that mesh (cast_shapes()), blue under a green SHAPED. figure: (H, W) bool, a character's unmarked paint (blocks.stands_tall())."""
     d = np.zeros(faces.shape[:2] + (4,), np.uint8)
-    d[..., 0], d[..., 2], d[..., 3] = faces[..., 3], back[..., 0], back[..., 3]    # face codes are texels (solid.north_code)
+    d[..., 0], d[..., 2], d[..., 3] = faces[..., 3], back[..., 0], back[..., 3]    # face codes are texels (raycaster.north_code)
     painted = faces[..., 3] > 0
     if translucent:                                                     # on the paint only: spread() carries it past
         d[..., 3][painted] = TRANSLUCENT
@@ -203,7 +203,7 @@ def prop_depth(faces, back, translucent=False, hollow=None, body=False, shaped=N
     cast = painted & (back[..., 1] > 0) if body else np.zeros_like(painted)
     own = cast & (back[..., 2] == 0)
     d[..., 0][cast], d[..., 1][cast], d[..., 3][cast] = back[..., 1][cast], LEVEL, 0
-    d[..., 2][cast] = np.where(back[..., 2] == solid.EMPTY, 0, back[..., 2])[cast]
+    d[..., 2][cast] = np.where(back[..., 2] == raycaster.EMPTY, 0, back[..., 2])[cast]
     if own.any():
         d[..., 1][own], d[..., 2][own] = SHAPED, np.clip(shaped[own], 1, 255)
     code = PPU / 255.0 * NORTH_MAX                                      # px a code
@@ -212,8 +212,8 @@ def prop_depth(faces, back, translucent=False, hollow=None, body=False, shaped=N
     return spread(d, painted)
 
 
-def glow_off(depth, body, lit):
-    """A character's light (unit.Unit.lit()) casts and blocks nothing, in place: no depth, and in the body map (None: it has none) an empty slice.
+def clear_glow(depth, body, lit):
+    """A character's light (sheet_reader.Unit.lit()) casts and blocks nothing, in place: no depth, and in the body map (None: it has none) an empty slice.
     After the spread, which stood it where the body beside it is."""
     depth[lit] = 0
     if body is not None:
@@ -221,17 +221,17 @@ def glow_off(depth, body, lit):
 
 
 def cast_shapes(u, i, faces, back):
-    """Frame i's things that cast as a mesh of their own (cast_shape.RECIPES) -> ([(points, triangles, note)], px: how far each
+    """Frame i's things that cast as a mesh of their own (shadow_mesh.RECIPES) -> ([(points, triangles, note)], px: how far each
     of their pixels may be from any point of its mesh, 0 elsewhere). A thing stands on the axis its solve gave it, seated on the
     top of the slices round that axis (none: on the ground)."""
     meshes, clear, marks = [], np.zeros(faces.shape[:2]), u.marks[i]
     code = PPU / 255.0 * NORTH_MAX                                      # px a code
     leaf = (faces[..., 3] > 0) & (back[..., 1] > 0) & (back[..., 2] == 0)
-    slices = (back[..., 1] > 0) & (back[..., 2] > 0) & (back[..., 2] <= solid.REACH_MAX)
+    slices = (back[..., 1] > 0) & (back[..., 2] > 0) & (back[..., 2] <= raycaster.REACH_MAX)
     if marks is None or not leaf.any():
         return meshes, clear
     Y, X = np.indices(leaf.shape)
-    for mark, (layer, recipe) in cast_shape.RECIPES.items():
+    for mark, (layer, recipe) in shadow_mesh.RECIPES.items():
         if layer not in u.data:
             continue
         ids, count = masks.patches_of(np.where(leaf | (marks[mark] > 0), solve.nearest(marks[mark]), 0))
@@ -254,7 +254,7 @@ def cast_shapes(u, i, faces, back):
 
 
 def painted_north(px, paint, palette, plane):
-    """-> each drawn pixel's north in art px (H, W) from the hidden Depth layer's paint (the depth palette: unit.read()
+    """-> each drawn pixel's north in art px (H, W) from the hidden Depth layer's paint (the depth palette: sheet_reader.read()
     refuses any other colour); unpainted, or no layer at all, is the plane (body_plane()), and a swatch counts from it."""
     north = np.full(px.shape[:2], plane, np.float32)
     if paint is not None:
@@ -267,12 +267,12 @@ palette_of, half_depths, height_of = actors.palette_of, actors.half_depths, acto
 
 
 def plan_height(px, h, wall=None, spread=None):
-    """A top-down frame's height map (H, W, 4): R plan.HEIGHT_ZERO + its height in art px,
-    G where it grows (spread (H, W) uint8, plan.spread_of; 0 on a sheet with no such layer), B 255 where wall (H, W) bool (its wall marks, top and face), A 255; the ground (0) off the paint too, so a
+    """A top-down frame's height map (H, W, 4): R top_down.HEIGHT_ZERO + its height in art px,
+    G where it grows (spread (H, W) uint8, top_down.spread_of; 0 on a sheet with no such layer), B 255 where wall (H, W) bool (its wall marks, top and face), A 255; the ground (0) off the paint too, so a
     reader never decodes an empty texel as a pit."""
-    assert h.min() >= -plan_.HEIGHT_ZERO and h.max() <= 255 - plan_.HEIGHT_ZERO, f"height {h.min()}..{h.max()} px out of R's range"
+    assert h.min() >= -top_down.HEIGHT_ZERO and h.max() <= 255 - top_down.HEIGHT_ZERO, f"height {h.min()}..{h.max()} px out of R's range"
     out = np.zeros(px.shape[:2] + (4,), np.uint8)
-    out[..., 0] = np.where(px[..., 3] > 0, h + plan_.HEIGHT_ZERO, plan_.HEIGHT_ZERO).astype(np.uint8)
+    out[..., 0] = np.where(px[..., 3] > 0, h + top_down.HEIGHT_ZERO, top_down.HEIGHT_ZERO).astype(np.uint8)
     if spread is not None:
         out[..., 1] = spread
     if wall is not None:
@@ -284,7 +284,7 @@ def plan_height(px, h, wall=None, spread=None):
 SOLE = 2        # rows a foot is read off: its lowest alone can be the tip of a toe
 
 
-def feet(frames, ground):
+def feet_depths(frames, ground):
     """Half how deep the feet are in each frame of a standing character, px: the deepest round of its lowest rows (SOLE); a
     frame with nothing on the ground says nothing."""
     height = height_of(frames[0], ground)
@@ -301,7 +301,7 @@ def body_plane(path):
     if not found:
         raise ValueError(f"no sheet shows this actor standing ({at}): its feet say where its body stands")
     stamp.depend(at)
-    return float(np.median([d for f in found for d in feet(aseio.read_aseprite(f), aseio.ground(f))]))
+    return float(np.median([d for f in found for d in feet_depths(aseprite.read_aseprite(f), aseprite.ground(f))]))
 
 
 # ------------------------------------------------------------------------- emission ---
@@ -335,7 +335,7 @@ def emission(px, glow_layer, gloss_layer, lit=None):
 # --------------------------------------------------------------------------- sheets ---
 # Every map suffix bake writes: what it may delete as stale, and what is never a sheet (a game may place maps under a
 # root, where a scan would bake a placed map as art).
-LIGHTS, SHAPE = "_lights.json", "_shape.json"      # the sidecars: each frame's main light (lights.py), its meshes that cast (cast_shape.py)
+LIGHTS, SHAPE = "_lights.json", "_shape.json"      # the sidecars: each frame's main light (glow_light.py), its meshes that cast (shadow_mesh.py)
 MAPS = ("_normal", "_depth", "_body", "_emission", "_height", "_tones")
 
 
@@ -347,14 +347,14 @@ def sheets(roots=()):
     for root in roots or config.folders():
         for path in config.files(os.path.join(root, "**", "*.*")):
             if not path.endswith((".aseprite", ".png")) or config.kind(path) is None \
-                    or stem(path).endswith(MAPS) \
+                    or sheet_name(path).endswith(MAPS) \
                     or path.endswith(".png") and os.path.exists(path[:-4] + ".aseprite"):
                 continue
             found.append(path)
     return list(dict.fromkeys(found))
 
 
-def stem(path):
+def sheet_name(path):
     return os.path.splitext(os.path.basename(path))[0]
 
 
@@ -363,14 +363,14 @@ def maps_dir(path):
 
 
 def is_plan(path, part):
-    """A top-down sheet: its hidden `plan` layer (unit.PLAN)."""
-    return path.endswith(".aseprite") and unit_.PLAN in unit_.layers(path, part)
+    """A top-down sheet: its hidden `plan` layer (sheet_reader.PLAN)."""
+    return path.endswith(".aseprite") and sheet_reader.PLAN in sheet_reader.layers(path, part)
 
 
 def colour(path):
     """A tile atlas's colour for the mesh that draws it: its visible paint, the exact canvas (an engine's own
     importer may trim and pack, and a mesh picks tiles by exact UVs), as <sheet>.png beside the sheet."""
-    paint = aseio.read_aseprite(path)
+    paint = aseprite.read_aseprite(path)
     if len(paint) != 1:
         raise ValueError(f"a tile atlas is one frame, not {len(paint)}")
     Image.fromarray(paint[0], "RGBA").save(path[:-len(".aseprite")] + ".png")
@@ -385,10 +385,10 @@ def texture(path):
     """A texture sheet's export (is_texture): its visible paint as <sheet>.png beside the sheet, every frame side by
     side (an engine's own importer may trim and pack, and the material picks a frame by exact UVs), the layout its maps
     share. -> its frame count; None for any other sheet. A frame with no paint fails the sheet: an actor's maps drop
-    it (unit.read), so they would no longer line up with the texture."""
+    it (sheet_reader.read), so they would no longer line up with the texture."""
     if not is_texture(path):
         return None
-    paint = aseio.read_aseprite(path)
+    paint = aseprite.read_aseprite(path)
     empty = [i for i, f in enumerate(paint) if not f[..., 3].any()]
     if empty:
         raise ValueError(f"texture frame {empty[0]} is empty: its maps would drop it and no longer line up with it")
@@ -405,7 +405,7 @@ def exported(path):
     return [name for name in read_stamp(path).get("exports", "").split(DEPS) if name]
 
 
-def export_too(path):
+def write_exports(path):
     """The sheet's maps in other formats (export.py), where the settings ask for any or its last bake did -> their file names."""
     last = exported(path)
     return importlib.import_module("export").write(path, last) if config.exports() or last else []
@@ -423,7 +423,7 @@ EMPTY = (0, 0, 0, 255)     # an emission texel that glows nothing
 
 
 def uncrop(strip, rows, fill=None):
-    """A strip of a prop cut to its ground slice (unit.read) with its rows under the slice back: fill, else the
+    """A strip of a prop cut to its ground slice (sheet_reader.read) with its rows under the slice back: fill, else the
     bottom row repeated (a depth map's off-paint texels hold their nearest paint's, spread())."""
     if fill is None:
         return np.concatenate([strip, np.repeat(strip[-1:], rows, 0)])
@@ -441,10 +441,10 @@ def strip_of(path, suffix, n):
 
 
 def bake_unit(u, ground):
-    """One sheet or part, its Unit u (unit.read) -> {suffix: strip or None}; logs what it noticed. A light part is
+    """One sheet or part, its Unit u (sheet_reader.read) -> {suffix: strip or None}; logs what it noticed. A light part is
     not a surface: its emission only, all its paint (nothing of it is shaded; its Glow says where its world light stands)."""
     path, part, frames, light = u.path, u.part, u.frames, u.light
-    face_base = unit_.face_map(path, part)
+    face_base = sheet_reader.face_map(path, part)
     unit = os.path.basename(face_base)
     faces = strip_of(face_base, "", len(frames)) if path.endswith(".aseprite") else None
     nones = [None] * len(frames)
@@ -462,12 +462,12 @@ def bake_unit(u, ground):
     if figure:                                                          # solved here: its solid needs nothing a Faces~ map would keep
         if ground is None:
             raise ValueError("a character needs a `ground` slice: its bottom edge is where the feet stand")
-        whole = aseio.read_aseprite(path)[0] if path.endswith(".aseprite") else frames[0]    # every part's height is the character's
+        whole = aseprite.read_aseprite(path)[0] if path.endswith(".aseprite") else frames[0]    # every part's height is the character's
         solved = [actors.solved(f, n, n - plane, height_of(whole, ground), ground, m, {k: v[i] for k, v in u.data.items()})
                   for i, (f, n, m) in enumerate(zip(surface, norths, u.marks))]
         codes = [detail.encode(m.alpha, m.north, m.back, actors.picture(f, m), m.cast) for f, m in zip(surface, solved)]
-        faces, back = [c[..., :4] for c in codes], [solid.back_strip(c[..., 4:]) for c in codes]
-        says = check_faces.told(part, check_faces.check_sheet(surface, u.marks, [m.solved() for m in solved], u.data))
+        faces, back = [c[..., :4] for c in codes], [raycaster.back_strip(c[..., 4:]) for c in codes]
+        says = check_marks.artist_messages(part, check_marks.check_sheet(surface, u.marks, [m.solved() for m in solved], u.data))
     elif u.prop and faces:
         back = strip_of(face_base, "_back", len(frames))
 
@@ -485,13 +485,13 @@ def bake_unit(u, ground):
             body = [prop_depth(fc, b, u.smoke, hw, body=True, shaped=far, figure=up) for fc, b, hw, (_, far), up in zip(faces, back, hollow, shapes_, upright)]
             if any(meshes for meshes, _ in shapes_):
                 shape = {"canvas": [frames[0].shape[1], frames[0].shape[0] + u.below],
-                         "frames": [cast_shape.packed(meshes) for meshes, _ in shapes_]}
+                         "frames": [shadow_mesh.to_json(meshes) for meshes, _ in shapes_]}
                 for i, (meshes, _) in enumerate(shapes_):
                     for *_, note in meshes:
                         print(f"  {unit} f{i}: {note}")
         for d, b, g in zip(depth, body or nones, lit):
             if g is not None:
-                glow_off(d, b, g)
+                clear_glow(d, b, g)
 
     glow, gloss = u.data.get("Glow"), u.data.get("Gloss")
     shines = [f[..., 3] > 0 for f in frames] if light else [g if g is not None and g.any() else None for g in lit]
@@ -502,21 +502,21 @@ def bake_unit(u, ground):
 
     strip = lambda fs: None if fs is None else np.concatenate(fs, axis=1)
     maps = {"_normal": strip(normals), "_depth": strip(depth), "_body": strip(body), "_emission": strip(em)}
-    if u.below:                                          # back to the canvas the importer cuts sprites from (unit.read)
+    if u.below:                                          # back to the canvas the importer cuts sprites from (sheet_reader.read)
         maps = {k: None if v is None else uncrop(v, u.below, FLAT_NORMAL if k == "_normal" else EMPTY if k == "_emission" else None)
                 for k, v in maps.items()}
     if not light and plan:                               # top-down: the terrain's height format
-        heights, marks = infer_faces.plan_heights(u), infer_faces.plan_marks(u)
-        maps["_tones"] = infer_faces.plan_tones(u)
+        heights, marks = face_maps.plan_heights(u), face_maps.plan_marks(u)
+        maps["_tones"] = face_maps.plan_tones(u)
         if u.wall_height is not None:                    # the normals keep the lip's own form; where it stands is on its face
-            heights = [plan_.on_the_face(h, top, u.tile, u.variety, u.wall_height) for h, (top, _) in zip(heights, marks)]
-        maps["_height"] = strip([plan_height(f, h, top | wall, sp) for f, h, (top, wall), sp in zip(frames, heights, marks, infer_faces.plan_spread(u))])
+            heights = [top_down.on_the_face(h, top, u.tile, u.variety, u.wall_height) for h, (top, _) in zip(heights, marks)]
+        maps["_height"] = strip([plan_height(f, h, top | wall, sp) for f, h, (top, wall), sp in zip(frames, heights, marks, face_maps.plan_spread(u))])
     marks = [glowing(f, gl) for f, gl in zip(frames, glow or nones)]
     return unit, maps, {LIGHTS: main_lights(u, marks, depth, ground, norths), SHAPE: shape}, says
 
 
 def main_lights(u, marks, depth, ground, actor_norths=None):
-    """A unit's sidecar of main lights (lights.py) round each frame's glow marks (glowing()), None when nothing
+    """A unit's sidecar of main lights (glow_light.py) round each frame's glow marks (glowing()), None when nothing
     glows. An actor's north: its painted Depth
     (actor_norths; unpainted is the body plane). A prop's: the
     part's north= token, else its depth; a glowing part with neither fails, a silent 0 would stand the light on the
@@ -535,7 +535,7 @@ def main_lights(u, marks, depth, ground, actor_norths=None):
     h, w = frames[0].shape[:2]
     ground = h if ground is None else ground
     return {"canvas": [w, h + u.below], "ground": ground,
-            "frames": [lights.main_light(f, m if m is not None else np.zeros((h, w), bool), n, ground, u.light)
+            "frames": [glow_light.main_light(f, m if m is not None else np.zeros((h, w), bool), n, ground, u.light)
                        for f, m, n in zip(frames, marks, norths)]}
 
 
@@ -543,20 +543,20 @@ def bake_sheet(path):
     """All of a sheet's maps into Maps~, a grouped sheet's per part (a light part: its emission only); a tile
     atlas's colour beside it (colour()). -> (its ground row: its `ground` slice, a PNG's bottom row as it can have
     no slice, else None; its tile size, None when it is no tile atlas; a character's messages for the artist, (level, text), which its solve here found, None on any other sheet)."""
-    ground = aseio.ground(path) if path.endswith(".aseprite") else read_png(path).shape[0]
-    tile = unit_.plan_tile(path) if is_plan(path, None) else None
-    parts = unit_.baked_parts(path)
+    ground = aseprite.ground(path) if path.endswith(".aseprite") else read_png(path).shape[0]
+    tile = sheet_reader.plan_tile(path) if is_plan(path, None) else None
+    parts = sheet_reader.baked_parts(path)
     # Every unit is baked before anything is removed: a part that fails leaves the sheet's last good maps whole.
-    baked = [bake_unit(unit_.read(path, part), ground) for part in parts]
+    baked = [bake_unit(sheet_reader.read(path, part), ground) for part in parts]
     if any(maps["_body"] is not None for _, maps, *_ in baked):         # the caster reads one map for the whole sheet
         for _, maps, *_ in baked:
             if maps["_body"] is None:
                 maps["_body"] = maps["_depth"]                          # green 0: not a level slice, read as plain depth
     out = maps_dir(path)
     os.makedirs(out, exist_ok=True)
-    olds = glob.glob(os.path.join(out, glob.escape(stem(path)) + ".*.png")) \
-        + [f for s in (LIGHTS, SHAPE) for f in glob.glob(os.path.join(out, glob.escape(stem(path)) + ".*" + s))] \
-        + [os.path.join(out, stem(path) + s) for s in (LIGHTS, SHAPE, *(m + ".png" for m in MAPS))]
+    olds = glob.glob(os.path.join(out, glob.escape(sheet_name(path)) + ".*.png")) \
+        + [f for s in (LIGHTS, SHAPE) for f in glob.glob(os.path.join(out, glob.escape(sheet_name(path)) + ".*" + s))] \
+        + [os.path.join(out, sheet_name(path) + s) for s in (LIGHTS, SHAPE, *(m + ".png" for m in MAPS))]
     for old in olds:                                                    # a part or map that no longer is
         if os.path.exists(old):
             os.remove(old)
@@ -599,14 +599,14 @@ def deps_of(old, key):
 
 def outputs(path):
     """What a bake writes for the sheet: its Maps~ files but the stamp, its exports, and a tile atlas's colour or a texture."""
-    out = [f for f in glob.glob(os.path.join(maps_dir(path), glob.escape(stem(path)) + "[._]*")) if not f.endswith(".stamp")]
+    out = [f for f in glob.glob(os.path.join(maps_dir(path), glob.escape(sheet_name(path)) + "[._]*")) if not f.endswith(".stamp")]
     out += [f for name in exported(path) if os.path.exists(f := os.path.join(exports_dir(path), name))]
     export = read_stamp(path).get("tile") or read_stamp(path).get("texture")
     return sorted(out + ([path[:-len(".aseprite")] + ".png"] if export else []))
 
 
 def read_stamp(path):
-    s = os.path.join(maps_dir(path), stem(path) + ".stamp")
+    s = os.path.join(maps_dir(path), sheet_name(path) + ".stamp")
     if not os.path.exists(s):
         return {}
     return dict(line.split(" ", 1) for line in open(s, encoding="utf-8").read().splitlines() if " " in line)
@@ -614,11 +614,11 @@ def read_stamp(path):
 
 def write_stamp(path, values):
     os.makedirs(maps_dir(path), exist_ok=True)
-    with open(os.path.join(maps_dir(path), stem(path) + ".stamp"), "w", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(maps_dir(path), sheet_name(path) + ".stamp"), "w", encoding="utf-8", newline="\n") as f:
         f.writelines(f"{k} {v}\n" for k, v in sorted(values.items()) if v)
 
 
-def worst(rows):
+def outcome(rows):
     """A sheet's outcome from its parts' rows: failed, else ok. A lint row is ok here: what of it is the artist's is in
     the sheet's `says`, the rest stays on the command line."""
     bad = [f"{name}: {why}" for s, name, why in rows if s == "failed"]
@@ -628,12 +628,12 @@ def worst(rows):
 SAYS = " | "        # between the messages of a stamp's `says`, each "<level> <text>"
 
 
-def says_of(stamp_):
+def stamped_messages(stamp_):
     """A stamp's `says` -> [(level, text)]."""
     return [tuple(s.split(" ", 1)) for s in stamp_["says"].split(SAYS)] if stamp_.get("says") else []
 
 
-def told(sheet, made, was, says):
+def status_rows(sheet, made, was, says):
     """The status rows a sheet's account gives: its line when it changed from was, then every message."""
     return ([("line", sheet, made)] if made and made != was else []) + [(level, sheet, text) for level, text in says]
 
@@ -649,16 +649,16 @@ def bake_one(job):
     with contextlib.redirect_stdout(log):
         rows, sealed, said = [], {}, {}
         if resolve:
-            rows, _, _, _, sealed, said = infer_faces.solve_all([path], write=True, check=True)
-        status, why = worst(rows)
+            rows, _, _, _, sealed, said = face_maps.solve_all([path], write=True, check=True)
+        status, why = outcome(rows)
         account = said.get(path)
-        made, says = (account["made"], account["says"]) if account else (old.get("made"), says_of(old))
+        made, says = (account["made"], account["says"]) if account else (old.get("made"), stamped_messages(old))
         if status != "failed":
             try:
                 with stamp.Recorder() as rec:                          # what this sheet's maps are made from
                     ground, tile, found = bake_sheet(path)
                     frames = texture(path)
-                    exports = export_too(path)
+                    exports = write_exports(path)
                     wrong = check_maps.check_sheet(path) + check_maps.check_texture(path)
                 says = says if found is None else found
                 if wrong:                                              # no stamp: it bakes and fails again until fixed
@@ -675,7 +675,7 @@ def bake_one(job):
                 status, why = "failed", f"{type(e).__name__}: {e}"
         if status != "ok":
             print(f"  {status}: {why}")
-    return [(status, config.rel(path), why.replace("\n", " | "))] + told(config.rel(path), made, old.get("made"), says), log.getvalue()
+    return [(status, config.rel(path), why.replace("\n", " | "))] + status_rows(config.rel(path), made, old.get("made"), says), log.getvalue()
 
 
 def run(roots=(), force=False, audit=0):
@@ -688,8 +688,8 @@ def run(roots=(), force=False, audit=0):
         old = read_stamp(path)
         # A prop's depth is its face map's solid: a sheet without one gets its first here, not silently none (unless every
         # part is light: nothing to solve). A character has none: its bake solves it.
-        faced = path.endswith(".aseprite") and unit_.is_prop(path) \
-            and (has_faces(path) or not set(unit_.baked_parts(path)) <= unit_.light_parts(path))
+        faced = path.endswith(".aseprite") and sheet_reader.is_prop(path) \
+            and (has_faces(path) or not set(sheet_reader.baked_parts(path)) <= sheet_reader.light_parts(path))
         fdeps, mdeps = deps_of(old, "faces_deps"), deps_of(old, "maps_deps")
         fh = stamp.digest(path, fdeps) if faced and fdeps is not None else None
         resolve = faced and (force or fh is None or old.get("faces") != fh or not faces_fresh(path, fh))
@@ -711,13 +711,13 @@ def run(roots=(), force=False, audit=0):
         print(log, end="")
         outcome += rows
     for path in fresh:                                                 # their messages repeat until fixed
-        outcome += told(config.rel(path), None, None, says_of(read_stamp(path)))
+        outcome += status_rows(config.rel(path), None, None, stamped_messages(read_stamp(path)))
 
     for path in random.sample(fresh, min(audit, len(fresh))):
         before = {f: open(f, "rb").read() for f in outputs(path)}
         bake_sheet(path)
         texture(path)
-        export_too(path)
+        write_exports(path)
         after = {f: open(f, "rb").read() for f in outputs(path)}
         changed = sorted(os.path.basename(f) for f in before.keys() | after.keys() if before.get(f) != after.get(f))
         print(f"audit {config.rel(path)}: {'differs ' + ' '.join(changed) if changed else 'same'}")
@@ -733,7 +733,7 @@ def demo():
     sheet = np.zeros((4, 4, 4), np.uint8)
     sheet[1:3, 1:3] = (90, 60, 40, 255)
     hm = plan_height(sheet, np.where(sheet[..., 3] > 0, -2, 0).astype(np.float32))
-    assert hm[1, 1, 0] == plan_.HEIGHT_ZERO - 2 and hm[0, 0, 0] == plan_.HEIGHT_ZERO and (hm[..., 3] == 255).all()
+    assert hm[1, 1, 0] == top_down.HEIGHT_ZERO - 2 and hm[0, 0, 0] == top_down.HEIGHT_ZERO and (hm[..., 3] == 255).all()
     assert not hm[..., 1:3].any()
     # A 12 px disc: its rim leans out, east edge east; the centre (5+ px in, flat paint) stays flat.
     y, x = np.mgrid[:13, :13]
@@ -775,11 +775,11 @@ def demo():
     leaf[:5, ::2], fr[5:, 4, 3] = True, 128
     fr[leaf, 3] = 128
     bf = np.full((9, 9, 4), 100, np.uint8)
-    bf[leaf, 2], bf[5, 4, 2] = 0, solid.EMPTY                          # half depth 0 (detail.encode); row 5 has no slice
+    bf[leaf, 2], bf[5, 4, 2] = 0, raycaster.EMPTY                          # half depth 0 (detail.encode); row 5 has no slice
     own = prop_depth(fr, bf, body=True, shaped=leaf * 40.0)
     assert tuple(own[0, 0]) == (100, SHAPED, 40, 0) and tuple(own[7, 4]) == (100, LEVEL, 100, 0) and tuple(own[5, 4]) == (100, LEVEL, 0, 0)
     # The body curve's ends, texel offset, palette parse.
-    assert solid.north_code(np.float32(0)) == 128 and solid.north_code(np.float32(-5)) == 1     # the ground line is texel 128
+    assert raycaster.north_code(np.float32(0)) == 128 and raycaster.north_code(np.float32(-5)) == 1     # the ground line is texel 128
     cut = np.arange(2 * 3 * 4, dtype=np.uint8).reshape(2, 3, 4)                              # uncrop: a cut strip back
     assert uncrop(cut, 2).shape == (4, 3, 4) and (uncrop(cut, 2)[3] == cut[1]).all()            # to its canvas
     assert (uncrop(cut, 1, FLAT_NORMAL)[2] == FLAT_NORMAL).all() and (uncrop(cut, 1, EMPTY)[:2] == cut).all()
@@ -789,16 +789,16 @@ def demo():
     stand[:28, 2:18] = stand[28:, 8:13] = (50, 50, 50, 255)
     lifted = stand.copy()
     lifted[31] = 0
-    assert feet([stand, lifted], 32) == [2.5]
-    code = lambda n: int(solid.north_code(np.float32(n / PPU)))
+    assert feet_depths([stand, lifted], 32) == [2.5]
+    code = lambda n: int(raycaster.north_code(np.float32(n / PPU)))
     m = actors.solved(stand, painted_north(stand, None, {}, 2.5), np.zeros((32, 20)), 32.0, 32)
     codes = detail.encode(m.alpha, m.north, m.back, actors.picture(stand, m), m.cast)
-    ad, ab = (prop_depth(codes[..., :4], solid.back_strip(codes[..., 4:]), body=b) for b in (False, True))
+    ad, ab = (prop_depth(codes[..., :4], raycaster.back_strip(codes[..., 4:]), body=b) for b in (False, True))
     assert ab[31, 10, 2] == round(2.5 * 255 / 64) and (ab[..., 0][stand[..., 3] > 0] == code(2.5)).all() and (ab[4:, 8:13, 1] == LEVEL).all()
     # Light beside the body: no depth and an empty slice, not the body's spread; the body is as it was.
     flame, was = np.zeros((32, 20), bool), ab.copy()
     flame[:, 18:20] = True
-    glow_off(ad, ab, flame)
+    clear_glow(ad, ab, flame)
     assert not ad[flame].any() and (ab[flame] == (0, LEVEL, 0, 0)).all() and (ab[~flame] == was[~flame]).all() and was[20, 18, 2]
     # Painted north: a palette swatch where drawn, the plane unpainted or off the body.
     dp = np.zeros((32, 20, 4), np.uint8)
@@ -821,11 +821,10 @@ def demo():
     assert list(glowing(e, gl)[0]) == [False, True, False] and glowing(e, None) is None
     # The account: a stamp's says read back, its line only when it changed, its messages every time.
     st = {"says": SAYS.join(["error body: frame 2: x y", "warning z"])}
-    assert says_of(st) == [("error", "body: frame 2: x y"), ("warning", "z")] and says_of({}) == []
-    assert told("s", "blob", "blob", says_of(st)) == [("error", "s", "body: frame 2: x y"), ("warning", "s", "z")]
-    assert told("s", "round", "blob", [])[0] == ("line", "s", "round") and told("s", None, None, []) == []
-    assert worst([("lint", "a", "E"), ("ok", "b", "")]) == ("ok", "") and worst([("failed", "a", "x")])[0] == "failed"
-    print("bake.py demo ok")
+    assert stamped_messages(st) == [("error", "body: frame 2: x y"), ("warning", "z")] and stamped_messages({}) == []
+    assert status_rows("s", "blob", "blob", stamped_messages(st)) == [("error", "s", "body: frame 2: x y"), ("warning", "s", "z")]
+    assert status_rows("s", "round", "blob", [])[0] == ("line", "s", "round") and status_rows("s", None, None, []) == []
+    assert outcome([("lint", "a", "E"), ("ok", "b", "")]) == ("ok", "") and outcome([("failed", "a", "x")])[0] == "failed"
 
 
 def self_check():

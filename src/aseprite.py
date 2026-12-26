@@ -1,6 +1,6 @@
 """Aseprite file access for 2DTo3DMaps: frames, layers (hidden ones too), group User Data, tags (the sheet's clips), and
-writing one hidden layer back. Every read returns canvas-sized RGBA arrays, top row first. The file is read here (ase.py);
-the Aseprite command line writes, and draws the rare sheet ase.py refuses. The ASEPRITE variable overrides the install
+writing one hidden layer back. Every read returns canvas-sized RGBA arrays, top row first. The file is read here (ase_format.py);
+the Aseprite command line writes, and draws the rare sheet ase_format.py refuses. The ASEPRITE variable overrides the install
 paths below.
 """
 import functools
@@ -12,7 +12,7 @@ import tempfile
 import numpy as np
 from PIL import Image
 
-import ase
+import ase_format
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -36,11 +36,11 @@ def _stamp(path):
 
 @functools.lru_cache(maxsize=None)
 def _file(path, stamp):
-    return ase.read(path)
+    return ase_format.read(path)
 
 
 def _read(path):
-    """The sheet as ase.File, read once a run (again once written). It is shared: read only."""
+    """The sheet as ase_format.File, read once a run (again once written). It is shared: read only."""
     return _file(path, _stamp(path))
 
 
@@ -51,19 +51,19 @@ def read_aseprite(path, *flags):
         raise ValueError(f"read_aseprite takes (\"--layer\", name), not {flags}")
     try:
         return _read(path).frames(flags[1] if flags else None)
-    except ase.Unsupported:
+    except ase_format.Unsupported:
         return drawn_by_aseprite(path, *flags)
 
 
 def _cli(*args):
     """One Aseprite command line call -> what it printed."""
     if ASEPRITE is None:
-        raise FileNotFoundError("Aseprite is not installed where aseio.ASEPRITE looks; set the ASEPRITE variable to its path")
+        raise FileNotFoundError("Aseprite is not installed where aseprite.ASEPRITE looks; set the ASEPRITE variable to its path")
     return subprocess.run([ASEPRITE, "--batch", *args], capture_output=True, text=True, check=True).stdout
 
 
 def drawn_by_aseprite(path, *flags):
-    """read_aseprite by Aseprite itself, ~0.2 s a call: what ase.py refuses to draw, and what to check ase.py by."""
+    """read_aseprite by Aseprite itself, ~0.2 s a call: what ase_format.py refuses to draw, and what to check ase_format.py by."""
     tmp = tempfile.mkdtemp()
     try:
         _cli(*flags, path, "--save-as", os.path.join(tmp, "f{frame}.png"))
@@ -109,7 +109,7 @@ def pairs(n, loops=True):
 
 def ground(path):
     """The sheet's ground line: the bottom edge of its `ground` slice, in canvas rows from the top (the slice's
-    first key; ponytail: one ground for every frame). None when it has none."""
+    first key; known limit: one ground for every frame). None when it has none."""
     b = next((s["bounds"] for s in _read(path).slices if s["name"] == "ground"), None)
     return None if b is None else b[1] + b[3]
 
@@ -120,7 +120,7 @@ def read_layer(path, name):
 
 
 def write_layer(path, name, frames, delete=(), data=None):
-    """Write one hidden layer of an existing .aseprite (ase_layer.lua): frames are canvas-sized RGBA, one per
+    """Write one hidden layer of an existing .aseprite (aseprite_layer.lua): frames are canvas-sized RGBA, one per
     sprite frame; layers named in delete are removed; data, when given, is the layer's User Data text. The visible paint must come back byte-identical, or the
     file is put back as it was and this raises."""
     before = read_aseprite(path)
@@ -133,9 +133,9 @@ def write_layer(path, name, frames, delete=(), data=None):
             Image.fromarray(np.ascontiguousarray(f, dtype=np.uint8), "RGBA").save(os.path.join(tmp, f"f{i}.png"))
         said = _cli("--script-param", f"file={path}", "--script-param", f"layer={name}", "--script-param", f"dir={tmp}",
                     "--script-param", f"delete={','.join(delete)}", *(("--script-param", f"data={data}") if data else ()),
-                    "--script", os.path.join(HERE, "ase_layer.lua"))
+                    "--script", os.path.join(HERE, "aseprite_layer.lua"))
         if "OK" not in said:
-            raise RuntimeError(f"ase_layer.lua: {said}")
+            raise RuntimeError(f"aseprite_layer.lua: {said}")
         after = read_aseprite(path)
         if len(after) != len(before) or any(not np.array_equal(a, b) for a, b in zip(after, before)):
             shutil.copyfile(keep, path)
@@ -147,7 +147,7 @@ def write_layer(path, name, frames, delete=(), data=None):
 
 
 def edit_layers(path, rename=None, data=None):
-    """Rename layers and set User Data in an existing .aseprite (ase_edit.lua): rename {old: new}, data {name: text}
+    """Rename layers and set User Data in an existing .aseprite (aseprite_edit.lua): rename {old: new}, data {name: text}
     ("" clears it); a name is a top-level layer or group, or "group/name". Every layer's pixels, the visible paint
     included, must come back byte-identical (a renamed one under its new name), or the file is put back as it was and
     this raises."""
@@ -163,9 +163,9 @@ def edit_layers(path, rename=None, data=None):
     try:
         spec = lambda d: "|".join(f"{k}>{v}" for k, v in d.items())
         said = _cli("--script-param", f"file={path}", "--script-param", f"rename={spec(rename)}",
-                    "--script-param", f"data={spec(data)}", "--script", os.path.join(HERE, "ase_edit.lua"))
+                    "--script-param", f"data={spec(data)}", "--script", os.path.join(HERE, "aseprite_edit.lua"))
         if "OK" not in said:
-            raise RuntimeError(f"ase_edit.lua: {said}")
+            raise RuntimeError(f"aseprite_edit.lua: {said}")
         moved = {(g, n): (g, rename.get(f"{g}/{n}" if g else n, n)) for g, n in names}
         after = pixels(moved.values())
         same = all(len(after[moved[k]]) == len(v) and all(np.array_equal(a, b) for a, b in zip(after[moved[k]], v))
@@ -193,7 +193,7 @@ def best_overlaps(overlap, mutual=True):
 
 
 def demo():
-    """clips(), pairs() and best_overlaps() on plain values (the reads: ase.py's demo)."""
+    """clips(), pairs() and best_overlaps() on plain values (the reads: ase_format.py's demo)."""
     assert clips([(0, 1, True), (2, 3, True)], 5) == [([0, 1], True), ([2, 3], True), ([4], False)]
     assert clips([], 2) == [([0], False), ([1], False)]
     assert clips([(0, 2, False), (1, 3, True)], 4) == [([0, 1, 2], False), ([3], True)]    # the first tag keeps a frame
@@ -202,7 +202,6 @@ def demo():
     assert pairs(2) == [(0, 1)] and pairs(1) == []                                          # two frames: one pair
     wisp = np.array([[9, 0], [2, 0], [0, 0]])                                          # plume, wisp, gone -> plume
     assert best_overlaps(wisp) == [(0, 0)] and best_overlaps(wisp, mutual=False) == [(0, 0), (1, 0)]
-    print("aseio ok")
 
 
 if __name__ == "__main__":

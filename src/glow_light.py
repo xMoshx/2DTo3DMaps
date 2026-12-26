@@ -3,7 +3,7 @@
 The main light is the frame's largest glowing blob (8-neighbour: pixel-art flames touch at corners); the other
 blobs light nothing round them, their glow is the emission map's and their light on the sprite is painted. The
 light stands across at the blob's mean column, `north` px behind the ground line, at its drawn height less that
-north (as a pixel stands, light.caster_point()). It is an ellipsoid round the blob, not a point: each
+north (as a pixel stands, shader.caster_point()). It is an ellipsoid round the blob, not a point: each
 blob pixel stands at its 3D point (x, north, up) and the light fills the ellipsoid those points fill, so a standing
 flame lights up its height, a strip lying on the ground lights along it and a lone pixel is a pixel-sized ball. The
 shader cuts it at the ground, counts the radius from its surface and shades from its centre. Its colour: a `light` part's whole paint averaged in linear (the part is all
@@ -123,7 +123,6 @@ def demo():
     one[0, 0] = True
     a = semis(main_light(np.zeros((2, 2, 4), np.uint8), one, 0, 2))
     assert np.allclose(np.abs(a).sum(0), MIN_SEMI) and np.allclose(np.abs(a).sum(1), MIN_SEMI)   # one per world axis
-    print("lights.py demo ok")
 
 
 if __name__ == "__main__":

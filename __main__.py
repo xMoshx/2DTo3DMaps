@@ -15,7 +15,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "src")
-COMMANDS = {"bake": ("bake",), "preview": ("preview",), "marks": ("infer_faces", "--check"), "check": ("check_maps",)}    # its module, what it is always told
+COMMANDS = {"bake": ("bake",), "preview": ("preview",), "marks": ("face_maps", "--check"), "check": ("check_maps",)}    # its module, what it is always told
 
 
 def test():

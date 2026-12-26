@@ -15,7 +15,7 @@ def rests_on(part, patches):
     lows = [rows[cols == c].max() for c in np.unique(cols)]
     below = [patches[low + 1, c] for low, c in zip(lows, np.unique(cols)) if low + 1 < part.shape[0] and patches[low + 1, c]]
     below = [p for p in below if np.nonzero(patches == p)[0].max() > rows.max()]
-    return masks.most(below) if below else 0
+    return masks.most_common(below) if below else 0
 
 
 def support_of(part, patches):
@@ -28,7 +28,7 @@ def support_of(part, patches):
     low = np.nonzero(part)[0].max()
     near = patches[ndimage.binary_dilation(part, np.ones((3, 3))) & ~part & (patches > 0)]
     near = [p for p in near if np.nonzero(patches == p)[0].max() > low]
-    return masks.most(near) if near else 0
+    return masks.most_common(near) if near else 0
 
 
 def demo():

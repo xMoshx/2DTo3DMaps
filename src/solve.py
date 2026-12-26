@@ -10,14 +10,14 @@ after it, held the same way. KINDS names what solved a pixel.
 import numpy as np
 from scipy import ndimage
 
-import aseio
+import aseprite
 import blocks
 import masks
-import proof
-import rocks
+import check_solids
+import facets
 import shapes
-import solid
-import sorting
+import raycaster
+import supports
 
 FLOAT = 4           # px: an unmarked part whose foot is this far above the frame's lowest paint hangs off the nearest solved part
 BEHIND = 4.0        # px: a thing on the ground whose front is this far behind the back of what it touches is told (far_behind())
@@ -44,7 +44,7 @@ def absorb(alpha, *forms):
     def join(patch):
         ring = ndimage.binary_dilation(patch) & ~patch & (face > 0)
         if ring.any():
-            face[patch] = masks.most(face[ring])
+            face[patch] = masks.most_common(face[ring])
 
     for code in range(1, len(forms) + 1):
         patches, count = ndimage.label(face == code)
@@ -125,7 +125,7 @@ def solve(alpha, marks=None, decide=None, data=None):
     marks: marks_of(...), or None.
 
     cast: what casts and shades itself, (2, H, W) the axis's north and each pixel's slice's half depth (0 an empty row) where a
-    solid stands: a `trunk`, a `crown`, `tiers`, `branches`, `fronds`, a block (blocks.py). Paint a mesh casts for (`fronds` with `ribs`, cast_shape.py) has the
+    solid stands: a `trunk`, a `crown`, `tiers`, `branches`, `fronds`, a block (blocks.py). Paint a mesh casts for (`fronds` with `ribs`, shadow_mesh.py) has the
     axis and no half depth (in front of the trunk, its slice). NaN elsewhere; None on a frame with none of them.
 
     The BOXED marks are solved first, with the facets on their walls, then masks.LEVELS: each `trunk` a stack of level
@@ -144,7 +144,7 @@ def solve(alpha, marks=None, decide=None, data=None):
     at most its drawn height (height >= 0) and back >= north. solve() holds it for every stage inside it, so a
     copy (a speck) or a fit (a flat plane) needn't know it; stand_at(), the one step that moves a solve after it (a
     north= part), holds it again the same way. Both hold it loudly: what they took off comes back as `cut`,
-    which check_faces reports as under the ground, so a stage that broke the rule is still seen.
+    which check_marks reports as under the ground, so a stage that broke the rule is still seen.
 
     decide: None, or decide(part, (how, over)) -> (how, over), asked for each unmarked 8-connected part with the
     solve's own choice: first ("speck" | "part", None), then for a part ("attached", over) | ("lump", None):
@@ -156,29 +156,29 @@ def solve(alpha, marks=None, decide=None, data=None):
 
 
 def fill(alpha, marks=None, decide=None, data=None, body=None):
-    """solve()'s steps -> the _Maps they filled, its solids with it (proof.py). body: what paint with no mark on it is, in a lump's place
+    """solve()'s steps -> the _Maps they filled, its solids with it (check_solids.py). body: what paint with no mark on it is, in a lump's place
     (actors.figures()): body(part, the middle of the marked thing it rests on or None) -> [(mask, its shapes.Upright, with its slices' `half`)]."""
     m = _Maps(alpha)
     marks = masks.marks_of(alpha.shape) if marks is None else marks
-    facets, _ = masks.patches_of(np.where(alpha, marks[masks.FACET], 0))
+    facet_ids, _ = masks.patches_of(np.where(alpha, marks[masks.FACET], 0))
     things, own, tops, rods = [], np.full(alpha.shape, -1), np.zeros(alpha.shape, int), np.zeros(alpha.shape, bool)
     if any(marks[n].any() for n in masks.FORMS):
         found = dict(zip(masks.FORMS, absorb(alpha, *(marks[n] > 0 for n in masks.FORMS))))
         if any(found[n].any() for n in BOXED):
-            things, own, tops, rods = _boxes(m, found, marks, facets)
+            things, own, tops, rods = _boxes(m, found, marks, facet_ids)
         levels = [found[n] for n in masks.LEVELS]
         if any(f.any() for f in levels):
             _levels(m, dict(zip(masks.LEVELS, _join_specks(alpha & (m.kind == 0), levels))), marks, data)
         if found[masks.BRANCHES].any():
             _branches(m, found[masks.BRANCHES], marks)
     marked = m.kind > 0
-    specks = _unmarked(m, tops, np.where(m.solved_as("facet"), 0, facets), things, own, decide, data, body)
+    specks = _unmarked(m, tops, np.where(m.solved_as("facet"), 0, facet_ids), things, own, decide, data, body)
     _tops_on_paint(m, marked)
     _specks(m, specks)
-    _facets(m, facets)
+    _facets(m, facet_ids)
     if things:
         blocks.slices(alpha & ~rods, things, own, m.north, m.back, m.casts())    # a rod is whole in its front and back
-    m.notes += far_behind(alpha, m.north, m.back, m.kind, m.patches, marks["swatch"]) + proof.told(m)
+    m.notes += far_behind(alpha, m.north, m.back, m.kind, m.patches, marks["swatch"]) + check_solids.mismatch_note(m)
     return m
 
 
@@ -190,24 +190,24 @@ def smoke(alpha):
     if alpha.any():
         north, back, world, axis = shapes.upright(alpha, 0.0)
         m.put(alpha, north, back, world, "smoke", MARK)
-        m.notes.append(f"smoke {masks.where(alpha)} one column, axis n={axis:.1f}")
+        m.notes.append(f"smoke {masks.bounds_text(alpha)} one column, axis n={axis:.1f}")
     return m.solved()
 
 
-def _boxes(m, found, marks, facets):
+def _boxes(m, found, marks, facet_ids):
     """solve()'s BOXED marks: where each stands (shapes.boxes()), then the solids they and the facets on their walls are
     (blocks.build()). -> (the solids, (H, W) which one a pixel shows, (H, W) each top's number, (H, W) bool the logs that lie
     on their own, shapes.Rod)."""
     colours = (np.where(found[n], nearest(marks[n]), 0) for n in BOXED)
     placed = shapes.boxes(*colours, marks["swatch"], m.alpha, marks["thick"] or 0.0)
-    things, own, told = blocks.build(m.alpha, placed, facets, marks["swatch"])
+    things, own, told = blocks.build(m.alpha, placed, facet_ids, marks["swatch"])
     m.north, m.back, m.world, m.patches = placed.north, placed.back, placed.world, placed.walls.copy()
     m.notes += placed.notes + told
     for ids in (placed.tops, placed.rounds, placed.logs):
         m.patches[ids > 0] = ids[ids > 0] + m.patches.max()
     for n in BOXED:
         m.kind[found[n]] = KINDS.index(n)
-    on_wall = np.where(own >= 0, facets, 0)                            # a roof, a rim: solved with its wall
+    on_wall = np.where(own >= 0, facet_ids, 0)                            # a roof, a rim: solved with its wall
     m.kind[on_wall > 0] = KINDS.index("facet")
     for j in np.unique(on_wall[on_wall > 0]):
         m.patches[on_wall == j] = m.patches.max() + 1
@@ -223,9 +223,9 @@ def _boxes(m, found, marks, facets):
     return things, own, placed.tops, (placed.logs > 0) & (own < 0)
 
 
-def _unmarked(m, tops, facets, things, own, decide, data, body=None):
+def _unmarked(m, tops, facet_ids, things, own, decide, data, body=None):
     """solve()'s unmarked paint, a part at a time, lowest first: on its `foot`, under its `dome`, hung on what it rests on,
-    or standing on its own. tops, facets (H, W): the marked tops' and facets' numbers; things, own: the solids so far and (H, W)
+    or standing on its own. tops, facet_ids (H, W): the marked tops' and facets' numbers; things, own: the solids so far and (H, W)
     which one a pixel shows, a cut rock added to them in place; body: fill()'s. -> its specks, left for _specks()."""
     alpha, patches = m.alpha, m.patches
     rest, count = ndimage.label(alpha & (m.kind == 0), np.ones((3, 3)))
@@ -237,23 +237,23 @@ def _unmarked(m, tops, facets, things, own, decide, data, body=None):
         m.hollow = hollow & alpha
     m.notes += lint
     parts = [rest == r for r in range(1, count + 1)]
-    small = [body is None and p.sum() < sorting.SPECK and rest[p].max() not in footing for p in parts]    # a mark is read whatever its paint's size
+    small = [body is None and p.sum() < supports.SPECK and rest[p].max() not in footing for p in parts]    # a mark is read whatever its paint's size
     if decide is not None:
         small = [decide(p, ("speck" if s else "part", None))[0] == "speck" for p, s in zip(parts, small)]
     specks = [p for p, s in zip(parts, small) if s]
     parts = sorted((p for p, s in zip(parts, small) if not s), key=lambda p: (-np.nonzero(p)[0].max(), np.nonzero(p)[1].min()))
 
     def stand(part, kind, source, foot=None):
-        """A part the artist marked hard faces on as one body with them: a cut rock (rocks.py) where it has a `facet`, else, under a
+        """A part the artist marked hard faces on as one body with them: a cut rock (facets.py) where it has a `facet`, else, under a
         `top` alone, shapes.body(). The tops stay tops. -> False, nothing solved, on a part with neither."""
         lid = np.isin(tops, [t for t, who in resting.items() if who == rest[part].max()])
         whole = part | lid
-        faceted = whole & (facets > 0)                                 # a facet lies over a `top` too
+        faceted = whole & (facet_ids > 0)                                 # a facet lies over a `top` too
         lid &= ~faceted
         if not lid.any() and not faceted.any():
             return False
         if faceted.any():
-            rock, n, b, w, said = rocks.cut(whole, np.where(whole, facets, 0), lid, foot)
+            rock, n, b, w, said = facets.cut(whole, np.where(whole, facet_ids, 0), lid, foot)
         else:
             n, b, w, _, _ = shapes.body(whole, lid, foot)
         m.put(part, n, b, w, kind, source)
@@ -266,7 +266,7 @@ def _unmarked(m, tops, facets, things, own, decide, data, body=None):
             m.show(whole, rock)
             m.notes.append(said)
         if lid.any():
-            m.notes.append(f"top {masks.where(lid)} on the paint under it, one body with it")
+            m.notes.append(f"top {masks.bounds_text(lid)} on the paint under it, one body with it")
         return True
 
     def figure(part, over):
@@ -276,32 +276,32 @@ def _unmarked(m, tops, facets, things, own, decide, data, body=None):
 
     def hang(part, over):
         m.stand(part, shapes.hung(part, over, hollow), "attached")
-        m.notes.append(f"attached {masks.where(part)} over n={over:.1f}")
+        m.notes.append(f"attached {masks.bounds_text(part)} over n={over:.1f}")
 
     for part in parts:
         foot, bulk, dome = footing.get(rest[part].max(), (None, None, None))
         if dome is not None:
             m.stand(part, shapes.from_above(part.shape, dome), "dome", MARK)
-            m.notes.append(f"dome from above {masks.where(part)} under {masks.where(dome)}")
+            m.notes.append(f"dome from above {masks.bounds_text(part)} under {masks.bounds_text(dome)}")
             continue
         if foot is not None:
             mass = part if bulk is None else bulk
             if not stand(mass, "foot", MARK, foot):
                 m.stand(mass, shapes.footed(mass, foot, hollow), "foot", MARK)
-            m.notes.append(f"foot {masks.where(mass)} on {masks.where(foot)}")
+            m.notes.append(f"foot {masks.bounds_text(mass)} on {masks.bounds_text(foot)}")
             pieces, count = ndimage.label(part & ~mass, np.ones((3, 3)))    # what sticks out of its `bulk`
             for piece in (pieces == i for i in range(1, count + 1)):
-                if piece.sum() < sorting.SPECK:
+                if piece.sum() < supports.SPECK:
                     specks.append(piece)
                 else:
                     hang(piece, (m.drawn[foot].min() + m.drawn[foot].max()) / 2)
             continue
         if body is not None:                                           # a figure's pieces stand on its own axis, never on one another
             patches = np.where(m.solved_as("body"), 0, m.patches)
-        u = sorting.support_of(part, patches)
+        u = supports.support_of(part, patches)
         if not u and m.drawn[part].min() - m.drawn[alpha].min() > FLOAT and patches.any():    # it hangs in the air: off the solved paint nearest it
             _, (r, c) = ndimage.distance_transform_edt(patches == 0, return_indices=True)
-            u = masks.most(patches[r[part], c[part]])
+            u = masks.most_common(patches[r[part], c[part]])
         over = None
         if u:
             on, axes = patches == u, blocks.axes(things, own)
@@ -319,7 +319,7 @@ def _unmarked(m, tops, facets, things, own, decide, data, body=None):
         else:
             if not stand(part, "lump", GUESSED):
                 m.stand(part, shapes.mound(part, hollow), "lump")
-            m.notes.append(f"lump {masks.where(part)}")
+            m.notes.append(f"lump {masks.bounds_text(part)}")
     return specks
 
 
@@ -339,7 +339,7 @@ def _tops_on_paint(m, marked):
         lift = float(np.median([drawn[r, c] - m.north[r + 1, c] for r, c in under]))
         m.north[top] = m.back[top] = drawn[top] - lift
         m.show(top, shapes.Sheet(lift))
-        m.notes.append(f"top {masks.where(top)} on the paint under it, {lift:.0f} up [guessed]")
+        m.notes.append(f"top {masks.bounds_text(top)} on the paint under it, {lift:.0f} up [guessed]")
 
 
 def _specks(m, specks):
@@ -358,12 +358,12 @@ def _specks(m, specks):
             m.cast[:, on] = m.cast[:, r, c][:, on]
 
 
-def _facets(m, facets):
-    """A facet over other marked paint is a plane fitted to the surface solved under it, so it leans as that does; facets (H, W): its
-    number at each pixel. On a wall or on unmarked paint it is a solid's, solved already (blocks.py, rocks.py).
-    ponytail: that fit's lean size comes from the inflation, not true geometry."""
+def _facets(m, facet_ids):
+    """A facet over other marked paint is a plane fitted to the surface solved under it, so it leans as that does; facet_ids (H, W): its
+    number at each pixel. On a wall or on unmarked paint it is a solid's, solved already (blocks.py, facets.py).
+    known limit: that fit's lean size comes from the inflation, not true geometry."""
     north, back = m.north, m.back
-    ids = np.where(m.solved_as("facet"), 0, facets)
+    ids = np.where(m.solved_as("facet"), 0, facet_ids)
     for k in np.unique(ids[ids > 0]):
         patch = ids == k
         if patch.sum() < 3:                                            # a plane needs three points
@@ -375,7 +375,7 @@ def _facets(m, facets):
         back[patch] = np.maximum(deep, north[patch])
         n = np.array([ax, ad - 1, ad])
         m.world[patch], m.kind[patch], m.source[patch] = n / np.linalg.norm(n), KINDS.index("facet"), MARK
-        m.notes.append(f"facet {masks.where(patch)} on the surface under it, north {ax:+.2f}/px east {ad:+.2f}/px up")
+        m.notes.append(f"facet {masks.bounds_text(patch)} on the surface under it, north {ax:+.2f}/px east {ad:+.2f}/px up")
 
 
 # far_behind()'s words: unmarked paint shows as what it is, never as a mark name.
@@ -392,7 +392,7 @@ def far_behind(alpha, north, back, kind, patches, swatch):
     pixels) over BEHIND px behind that thing's back there. A `log`, `top`, `facet` or `dome` is left out: it takes no
     `stand`; an attached lump hangs on what it touches, so it is never on the ground for this."""
     drawn = len(alpha) - 1 - np.indices(alpha.shape)[0]
-    name = lambda m: SHOWN.get(KINDS[masks.most(kind[m])], f"`{KINDS[masks.most(kind[m])]}`")
+    name = lambda m: SHOWN.get(KINDS[masks.most_common(kind[m])], f"`{KINDS[masks.most_common(kind[m])]}`")
     fix = {SHOWN.get(k, f"`{k}`"): v for k, v in FIX.items()}
     near = lambda m: ndimage.binary_dilation(m, np.ones((3, 3), bool))
     out = []
@@ -410,7 +410,7 @@ def far_behind(alpha, north, back, kind, patches, swatch):
             gap = np.median(north[mine]) - np.median(back[theirs])
             if gap > BEHIND:
                 x = int(np.median(np.nonzero(mine)[1]))
-                out.append(f"warning this {who} {masks.where(me)} touches the {name(other)} at x {x}, but stands on the ground "
+                out.append(f"warning this {who} {masks.bounds_text(me)} touches the {name(other)} at x {x}, but stands on the ground "
                            f"{gap:.0f} px behind it: {fix[who]}, the place you meant, or the place it has now if that is right")
     return out
 
@@ -421,9 +421,9 @@ def _stood(m, swatch, thing, name):
     low, painted = float(m.drawn[thing].min()), swatch[thing][~np.isnan(swatch[thing])]
     if not painted.size:
         return 0.0, "on the ground"
-    at = masks.most(painted)
+    at = masks.most_common(painted)
     if at > low:
-        m.notes.append(f"error `stand` puts this `{name}` {masks.where(thing)} {at - low:g} px under the ground: "
+        m.notes.append(f"error `stand` puts this `{name}` {masks.bounds_text(thing)} {at - low:g} px under the ground: "
                        f"its lowest row is drawn {low:g} px up, so `stand` goes up to {low:g}")
         at = low
     return at - low, f"stand n={at:g}"
@@ -433,7 +433,7 @@ def _branches(m, found, marks):
     """solve()'s `branches`: each colour (one thing) a stem, the same solid a `trunk` is (shapes.stem(), shapes.Stack), and the round
     strands beside it (shapes.Limbs) on that stem's axis, its lowest row on the ground, or at the north a `stand` swatch on it says (north past
     its drawn height is under the ground: an error, held on the ground).
-    ponytail: it stands on the ground or its `stand`, never on a mark under it; add that when a
+    known limit: it stands on the ground or its `stand`, never on a mark under it; add that when a
     sheet draws branches growing from a solved part."""
     cast = m.casts()
     for strand in things_of(found, marks[masks.BRANCHES]):
@@ -451,12 +451,12 @@ def _branches(m, found, marks):
         for own, thing in solids:
             m.show(own, thing)
             cast[1][own] = thing.reach(strand.shape, shift == 0)[own]
-        m.notes.append(f"branches {masks.where(strand)} axis n={axis:.1f} ({how})")
+        m.notes.append(f"branches {masks.bounds_text(strand)} axis n={axis:.1f} ({how})")
 
 
 def _join_specks(free, levels):
-    """Unmarked paint (free) in pieces under sorting.SPECK px joins the mark of levels it touches most, before they are
-    solved, so a few px under a trunk stand it on its lowest row. ponytail: the boxes' specks
+    """Unmarked paint (free) in pieces under supports.SPECK px joins the mark of levels it touches most, before they are
+    solved, so a few px under a trunk stand it on its lowest row. known limit: the boxes' specks
     still copy the solve beside them (the nearest pixel's, so the same face as joining it nearly always); join them here
     too when a speck between two marks takes the wrong one."""
     code = np.zeros(free.shape, int)
@@ -465,11 +465,11 @@ def _join_specks(free, levels):
     pieces, count = ndimage.label(free & (code == 0), np.ones((3, 3)))
     for r in range(1, count + 1):
         piece = pieces == r
-        if piece.sum() >= sorting.SPECK:
+        if piece.sum() >= supports.SPECK:
             continue
         ring = ndimage.binary_dilation(piece, np.ones((3, 3))) & ~piece & (code > 0)
         if ring.any():
-            code[piece] = masks.most(code[ring])
+            code[piece] = masks.most_common(code[ring])
     return [code == k for k in range(1, len(levels) + 1)]
 
 
@@ -477,7 +477,7 @@ def _levels(m, found, marks, data=None):
     """solve()'s masks.LEVELS: found {mark: its pixels, slips filled (absorb())}, one colour one thing. A `trunk`, `crown` or `tiers` is a closed solid (shapes.Stack, Crown, Leaves) its pixels
     are looked through into (shapes.Solid.see()); a trunk is whole behind what covers it (shapes.behind()). `fronds` are round strands in the upright plane of their
     trunk's axis (shapes.Limbs); with a line of the `ribs` layer on each, every frond stands and is lit on its
-    own (shapes.ribbed()), and a mesh casts for it (cast_shape.arch()); where they cross the trunk they lie on its
+    own (shapes.ribbed()), and a mesh casts for it (shadow_mesh.arch()); where they cross the trunk they lie on its
     front, and the body there is the trunk's. A trunk, and a crown or fronds with none, stands on the ground or where its
     `stand` says (_stood())."""
     body = m.casts()
@@ -493,7 +493,7 @@ def _levels(m, found, marks, data=None):
         body[0][t], body[1][t] = axis, reach[t]
         axes.append(axis)
         solids.append((whole, stack, reach))
-        m.notes.append(f"trunk {masks.where(t)} level slices, axis n={axis:.1f} ({how})")
+        m.notes.append(f"trunk {masks.bounds_text(t)} level slices, axis n={axis:.1f} ({how})")
 
     def trunk_of(thing):
         """The trunk a crown or fronds hangs on: the one it touches most, else the nearest; None with no trunk."""
@@ -509,7 +509,7 @@ def _levels(m, found, marks, data=None):
     for name in ("crown", "tiers", "fronds"):
         for thing in things_of(found[name], marks[name]):
             k = trunk_of(thing)
-            shift, on = _stood(m, marks["swatch"], thing, name) if k is None else (0.0, f"on the trunk {masks.where(trunks[k])}")
+            shift, on = _stood(m, marks["swatch"], thing, name) if k is None else (0.0, f"on the trunk {masks.bounds_text(trunks[k])}")
             if name != "fronds":
                 axis = shapes.axis_of(thing, shapes.CROWN_DEEP) + shift if k is None else axes[k]
                 stack = (shapes.Crown if name == "crown" else shapes.Leaves)(thing, shapes.CROWN_DEEP, axis)
@@ -542,7 +542,7 @@ def _levels(m, found, marks, data=None):
                 if own is not None:
                     m.show(thing, own)
             body[0][thing] = axis
-            m.notes.append(f"{name} {masks.where(thing)} {on}, axis n={axis:.1f}")
+            m.notes.append(f"{name} {masks.bounds_text(thing)} {on}, axis n={axis:.1f}")
 
 
 def under_top(top, parts):
@@ -550,7 +550,7 @@ def under_top(top, parts):
     rows, cols = np.nonzero(top)
     lows = [(rows[cols == c].max() + 1, c) for c in np.unique(cols)]
     under = np.array([parts[r, c] if r < len(parts) else 0 for r, c in lows])
-    return int(masks.most(under[under > 0])) if 2 * (under > 0).sum() >= len(lows) else 0
+    return int(masks.most_common(under[under > 0])) if 2 * (under > 0).sum() >= len(lows) else 0
 
 
 def feet_of(alpha, parts, data):
@@ -575,7 +575,7 @@ def feet_of(alpha, parts, data):
         rows = np.where(paint, np.indices(alpha.shape)[0], -1)
         above = np.maximum.accumulate(rows, axis=0)                    # per pixel, the lowest painted row at or above it
         owner = np.where(above >= 0, parts[np.maximum(above, 0), np.indices(alpha.shape)[1]], -1)
-        return masks.most(owner[foot])
+        return masks.most_common(owner[foot])
 
     ids, feet = ids_of(masks.FOOT), {}
     for obj in np.unique(ids[ids > 0]):
@@ -604,11 +604,11 @@ def feet_of(alpha, parts, data):
     for who, objs in found.items():
         for obj in objs:
             if who < 0:
-                notes.append(f"error this `foot` {masks.where(feet[obj])} has no lump above it: move it under the lump")
+                notes.append(f"error this `foot` {masks.bounds_text(feet[obj])} has no lump above it: move it under the lump")
             elif who == 0:
-                notes.append(f"error this `foot` {masks.where(feet[obj])} is under marked paint, whose mark already says its depth: remove one")
+                notes.append(f"error this `foot` {masks.bounds_text(feet[obj])} is under marked paint, whose mark already says its depth: remove one")
         if who > 0 and len(objs) > 1:
-            notes.append(f"warning {len(objs)} `foot` colours under one lump {masks.where(parts == who)}; the biggest is used. One "
+            notes.append(f"warning {len(objs)} `foot` colours under one lump {masks.bounds_text(parts == who)}; the biggest is used. One "
                          f"colour for one thing, or part the lumps by a row of empty pixels")
     found = {who: [feet[o] for o in objs] for who, objs in found.items() if who > 0}
     over = {}
@@ -617,19 +617,19 @@ def feet_of(alpha, parts, data):
         over[name] = {}
         for obj in np.unique(ids[(ids > 0) & alpha]):
             mark = ids == obj
-            who = masks.most(parts[mark & alpha])
+            who = masks.most_common(parts[mark & alpha])
             if who <= 0:
-                notes.append(f"error this `{name}` {masks.where(mark)} is on marked paint, whose mark already says its form: remove one")
+                notes.append(f"error this `{name}` {masks.bounds_text(mark)} is on marked paint, whose mark already says its form: remove one")
             elif name == masks.BULK and who not in found:
-                notes.append(f"error this `bulk` {masks.where(mark)} needs a `foot`: it is the part of a lump that stands on one")
+                notes.append(f"error this `bulk` {masks.bounds_text(mark)} needs a `foot`: it is the part of a lump that stands on one")
             else:
                 over[name].setdefault(who, []).append(mark if name == masks.DOME else mark & (parts == who))
         for who, marks_ in over[name].items():
             if len(marks_) > 1:
-                notes.append(f"warning {len(marks_)} `{name}` colours on one lump {masks.where(parts == who)}; the biggest is used. One "
+                notes.append(f"warning {len(marks_)} `{name}` colours on one lump {masks.bounds_text(parts == who)}; the biggest is used. One "
                              f"colour for one thing")
     for who in found.keys() & over[masks.DOME].keys():
-        notes.append(f"error this `foot` {masks.where(max(found[who], key=np.sum))} is under a `dome`, which is its own foot: remove one")
+        notes.append(f"error this `foot` {masks.bounds_text(max(found[who], key=np.sum))} is under a `dome`, which is its own foot: remove one")
     largest = lambda marks_: max(marks_, key=np.sum) if marks_ else None
     return {who: tuple(largest(d.get(who)) for d in (found, over[masks.BULK], over[masks.DOME]))
             for who in found.keys() | over[masks.DOME].keys()}, notes
@@ -669,7 +669,7 @@ def stand_shift(alpha, front, north):
 
 def solve_clip(alphas, marks, clips=None, data=None, north=None, rises=False):
     """A unit's frames -> solve()'s tuple per frame, a north= part stood at its north (stand_at()): the one owner of
-    the frame loop. clips, data, north, rises: the Unit's (unit.read(); rises its `smoke`); clips None,
+    the frame loop. clips, data, north, rises: the Unit's (sheet_reader.read(); rises its `smoke`); clips None,
     the frames are one looping clip; data None, it has no data layers (each frame's solve() gets that frame's). A
     `smoke` part's frames are smoke()'s, one column each: it has no parts, so nothing below is decided for it.
 
@@ -683,7 +683,7 @@ def solve_clip(alphas, marks, clips=None, data=None, north=None, rises=False):
     too: the clamp pins a north= part's foot to its lowest drawn row each frame, and only a shift per frame cancels
     that. A part held to `attached` with nothing under it sits over its track's median support, taken in stood
     depth (solve depth + stand_shift()), so it stands where its neighbours stand.
-    ponytail: a tie goes to the earliest frame (reeds' oasis: a 9 px speck held as a part); a vote weighted by
+    known limit: a tie goes to the earliest frame (reeds' oasis: a 9 px speck held as a part); a vote weighted by
     the parts' size replaces it when a tie moves a map that matters."""
     north_at = north
     data = [{name: frames[t] for name, frames in (data or {}).items()} for t in range(len(alphas))]
@@ -720,7 +720,7 @@ def _recorder(log):
 
 def _holder(held, frame, shift):
     """solve()'s decide holding frame's parts to their track's choice; a track's support comes back in this frame's
-    solve depth (less its stand shift). ponytail: that is the first solve's shift; a re-solve that moves the lowest
+    solve depth (less its stand shift). known limit: that is the first solve's shift; a re-solve that moves the lowest
     row's front makes stand_at() shift by another amount, leaving the held part that far off its track's median
     (no sheet today: every north= part is light or smoke, and neither is held). Re-solving with the new shift until it
     holds replaces this if the gap shows."""
@@ -749,12 +749,12 @@ def _clip_decisions(logs, shifts, loops):
             x = parent[x]
         return x
 
-    for t, u in aseio.pairs(len(logs), loops):
+    for t, u in aseprite.pairs(len(logs), loops):
         a, b = list(logs[t]), list(logs[u])
         if not a or not b:
             continue
         overlap = np.array([[int((logs[t][i][0] & logs[u][j][0]).sum()) for j in b] for i in a])
-        for i, j in aseio.best_overlaps(overlap):
+        for i, j in aseprite.best_overlaps(overlap):
             parent[root((t, a[i]))] = root((u, b[j]))
     tracks = {}
     for x in sorted(parent):
@@ -907,7 +907,7 @@ def demo():
     assert near(north[15, 30], 44 - 39.5) and near(north[10, 30], 9.5)             # the cap, its middle on the axis
     assert near(back[30, 30], 5 * (1 + arc(30))) and near(back[44, 30], 10)                      # its back wall, down into the plinth too
     c = np.arange(20, 40)                                              # lit all round as its circle, in the world K as deep as wide
-    wall = np.stack([(c + 0.5 - 30) / 10 * solid.K, -arc(c), 0 * c], -1)
+    wall = np.stack([(c + 0.5 - 30) / 10 * raycaster.K, -arc(c), 0 * c], -1)
     assert ((world[30, c] * wall).sum(-1) / np.linalg.norm(wall, axis=-1) > np.cos(np.radians(2))).all()
     assert tuple(world[15, 30]) == (0, 0, 1) and flat[30, 30]
     assert north[42, 15] == drawn_at(42) - 10                                                   # the plinth's top beside it holds 10
@@ -924,7 +924,7 @@ def demo():
         alpha[row, 30 - half:30 + half] = True
     north, back, world, flat = solved(alpha, (empty, empty, none, empty, empty, alpha))
     assert abs(north[49, 30] - 10) < 0.15 and np.isclose(north[30, 30], 13.7, atol=0.15), (north[49, 30], north[30, 30])
-    assert abs(world[30, 30, 2] / -world[30, 30, 1] - 0.5 * solid.K) < 0.03
+    assert abs(world[30, 30, 2] / -world[30, 30, 1] - 0.5 * raycaster.K) < 0.03
     # A canopy on a trunk: radius 5, circles 2.5 deep, so the axis is 2.5 north. The canopy's middle sits over it and
     # the trunk's hidden top reads as wall. A solid beside them rests on nothing and stays on the ground.
     alpha, drum = [np.zeros((60, 60), bool) for _ in range(2)]
@@ -939,18 +939,18 @@ def demo():
     # Rounds against the ray caster: a standing drum comes back within a degree or so of its modelled normals; a cone
     # tilts up as much on average, though its pixel-stepped outline (smoothed by 1 px) makes each row wobble.
     for r0, r1 in ((0.5, 0.5), (0.6, 0.3)):
-        R = solid.Render(64, 80, ox=32)
-        R.add(solid.Frustum(0, 0.6, 0, 1.5, r0, r1, lambda h: ("x", 1)))
+        R = raycaster.Render(64, 80, ox=32)
+        R.add(raycaster.Frustum(0, 0.6, 0, 1.5, r0, r1, lambda h: ("x", 1)))
         R.draw()
         alpha = R.which >= 0
         up = R.normal[..., 2] > 0.9
         north, back, world, kind, notes, *_ = solve(alpha, masks.marks_of(alpha.shape, round=alpha & ~up, top=up))
-        true = R.normal * np.array([1, 1 / solid.K, 1])
+        true = R.normal * np.array([1, 1 / raycaster.K, 1])
         true /= np.maximum(np.linalg.norm(true, axis=-1, keepdims=True), 1e-9)
         inner = ndimage.binary_erosion(alpha & ~up, iterations=3)
         angle = np.degrees(np.arccos(np.clip((world[inner] * true[inner]).sum(-1), -1, 1)))
         assert np.median(angle) < (1.5 if r0 == r1 else 5) and abs(world[inner, 2].mean() - true[inner, 2].mean()) < 0.03, (r0, r1, np.median(angle))
-        assert np.abs(north[inner] - R.north[inner] * solid.S).mean() < 1.0
+        assert np.abs(north[inner] - R.north[inner] * raycaster.S).mean() < 1.0
     # A log 7 round and 36 long lying any way across the ground, traced by hand (what the engine's view sees: north + height =
     # drawn): with its near end marked its way is read back within 3 degrees, front and back within a pixel (mean), its end flat.
     row, col = np.indices((90, 80))
@@ -973,8 +973,8 @@ def demo():
     ball = (row - 60) ** 2 + (col - 40) ** 2 <= 64
     assert any(n.startswith("warning this `log`") and "cut end" in n for n in solve(ball, masks.marks_of(ball.shape, log=ball))[4])
     # The yaw-0 log unmarked: a lump all the same (nothing measures the outline for a form); the mark says it lies.
-    R = solid.Render(96, 64, ox=48)
-    R.add(solid.Log((-0.8, 0.6, 0.25), (1.0, 0.0, 0.0), 1.6, 0.25, lambda h: ("x", 1)))
+    R = raycaster.Render(96, 64, ox=48)
+    R.add(raycaster.Log((-0.8, 0.6, 0.25), (1.0, 0.0, 0.0), 1.6, 0.25, lambda h: ("x", 1)))
     R.draw()
     alpha = R.which >= 0
     north, back, world, kind, notes, _, source, _ = solve(alpha)
@@ -1144,7 +1144,7 @@ def demo():
     one_, both = (solve(pair, data={masks.FOOT: layer}) for layer in (layer_(feet_), two))
     assert np.allclose(one_[0], both[0]) and [n for n in one_[4] if n.startswith("foot")] == [n for n in both[4] if n.startswith("foot")] != [], one_[4]
 
-    # A facet takes one normal, on the plane through the surface there. The mark says the part is a hard solid (rocks.py),
+    # A facet takes one normal, on the plane through the surface there. The mark says the part is a hard solid (facets.py),
     # so the rest of it is as round as shapes.body(), no longer the guessed mound, and all of it casts from one closed solid.
     patch = np.zeros(disc.shape, bool)
     patch[25:35, 30:42] = True
@@ -1184,22 +1184,22 @@ def demo():
     # snaps square: WALL_SNAP.)
     for yaw in np.radians([30, 45]):
         u, v = np.array([np.cos(yaw), np.sin(yaw), 0]), np.array([-np.sin(yaw), np.cos(yaw), 0])
-        R = solid.Render(80, 64, ox=40)
-        R.add(solid.Convex([(tuple(u), 0.6), (tuple(-u), 0.6), (tuple(v), 1.3), (tuple(-v), -0.7), ((0, 0, 1), 0.8), ((0, 0, -1), 0.0)], lambda h: ("x", 1)))
+        R = raycaster.Render(80, 64, ox=40)
+        R.add(raycaster.Convex([(tuple(u), 0.6), (tuple(-u), 0.6), (tuple(v), 1.3), (tuple(-v), -0.7), ((0, 0, 1), 0.8), ((0, 0, -1), 0.0)], lambda h: ("x", 1)))
         R.draw()
         alpha = R.which >= 0
         up = R.normal[..., 2] > 0.5
         side = R.normal[..., 0] < -0.6
         north, back, world, kind, notes, *_ = solve(alpha, masks.marks_of(alpha.shape, wall=np.where(alpha & ~up, np.where(side, 2, 1), 0), top=up))
         notes = sorted(notes, key=lambda n: "SE" not in n)
-        true = R.normal * np.array([1, 1 / solid.K, 1])
+        true = R.normal * np.array([1, 1 / raycaster.K, 1])
         true /= np.maximum(np.linalg.norm(true, axis=-1, keepdims=True), 1e-9)
-        assert abs(float(notes[0].split("s=")[1].split()[0]) - solid.K * np.tan(yaw)) < 0.1, notes
+        assert abs(float(notes[0].split("s=")[1].split()[0]) - raycaster.K * np.tan(yaw)) < 0.1, notes
         for face in (R.normal[..., 1] < -0.6, R.normal[..., 0] < -0.6):   # the front (facing south-east), the side (south-west)
             inner = ndimage.binary_erosion(face & alpha & ~up, iterations=2)
             angle = np.degrees(np.arccos(np.clip((world[inner] * true[inner]).sum(-1), -1, 1)))
             assert angle.max() < 5, angle.max()
-            assert np.abs(north[inner] - R.north[inner] * solid.S).mean() < 1.0
+            assert np.abs(north[inner] - R.north[inner] * raycaster.S).mean() < 1.0
 
     # `stand` on a round, a trunk, and a crown or tiers with no trunk: its lowest row (drawn 5 up) stands that far north, so 3 lifts
     # it 2 px; north of its drawn height it would be under the ground, an error. Fronds with no trunk: their axis moves as far.

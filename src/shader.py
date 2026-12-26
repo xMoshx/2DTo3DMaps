@@ -21,18 +21,18 @@ import numpy as np
 from scipy import ndimage
 
 import bake
-import solid
-import unit
+import raycaster
+import sheet_reader
 
 
 @dataclasses.dataclass
 class Look:
     """What the light needs to know: first how the maps are written, then how it is drawn. Lengths in world units."""
     ppu: float = bake.PPU
-    north_max: float = solid.NORTH_MAX                 # what a depth byte spans ...
-    north_zero: float = solid.NORTH_ZERO               # ... and what is taken off it
-    tilt_sin: float = float(np.sin(np.radians(solid.TILT_DEG)))
-    tilt_cos: float = float(np.cos(np.radians(solid.TILT_DEG)))
+    north_max: float = raycaster.NORTH_MAX                 # what a depth byte spans ...
+    north_zero: float = raycaster.NORTH_ZERO               # ... and what is taken off it
+    tilt_sin: float = float(np.sin(np.radians(raycaster.TILT_DEG)))
+    tilt_cos: float = float(np.cos(np.radians(raycaster.TILT_DEG)))
     north_scale: float = 1.0                           # a stored north stands this many times nearer
     kinds: dict = dataclasses.field(default_factory=lambda: {"FLAT": bake.FLAT // 64, "TRANSLUCENT": bake.TRANSLUCENT // 64, "SOLID": round(bake.SOLID / 64)})
     greens: dict = dataclasses.field(default_factory=lambda: {"LEVEL": bake.LEVEL, "TALL": bake.TALL, "SHAPED": bake.SHAPED})
@@ -159,13 +159,13 @@ def caster_point(wx, wy, foot, north):
 
 
 def sprites(u, ground=None, x=0.0):
-    """A baked unit (unit.Unit) as its finished maps hold it, a Sprite a frame, the ground line's middle at (x, 0); ground: the
-    sheet's ground row (aseio.ground; None: the canvas's bottom). What has no depth map (a flame, a floor) lies flat, and what has no
+    """A baked unit (sheet_reader.Unit) as its finished maps hold it, a Sprite a frame, the ground line's middle at (x, 0); ground: the
+    sheet's ground row (aseprite.ground; None: the canvas's bottom). What has no depth map (a flame, a floor) lies flat, and what has no
     normal map is light."""
     n = len(u.frames)
     paint = bake.uncrop(np.concatenate(u.frames, axis=1), u.below, (0, 0, 0, 0))
     w, below = paint.shape[1] // n, 0 if ground is None else len(paint) - ground
-    base = os.path.join(bake.maps_dir(u.path), os.path.basename(unit.name_of(u.path, u.part)))
+    base = os.path.join(bake.maps_dir(u.path), os.path.basename(sheet_reader.name_of(u.path, u.part)))
     normal, depth, body, glow = (bake.read_png(base + s + ".png") for s in ("_normal", "_depth", "_body", "_emission"))
     if normal is None:
         normal, glow = np.full_like(paint, 128), np.full_like(paint, 255)
@@ -733,7 +733,6 @@ def demo():
     # a south-lit box: its top is open
     L = np.array([0, -0.5, 0.8660])
     assert self_shadow(sp, L)[2, 8] == 1.0
-    print("light ok")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 -- Writes one hidden layer of an existing .aseprite from a PNG frame sequence; the rest of the
 -- file (its visible paint, other layers, frames, tags) is left as it is. The face-map marks
--- (infer_faces.py) are hidden layers like this. Params:
+-- (face_maps.py) are hidden layers like this. Params:
 --   file    the .aseprite to edit (saved in place)
 --   layer   the layer to write ("group/name" inside a part's group): replaced if it exists, else added on
 --           top of the sprite, or of that group; always hidden
@@ -9,7 +9,7 @@
 --   data    optional: the layer's User Data text (2DTo3DMaps' tokens, e.g. `tile=32` on `plan`)
 --
 -- Every cel is trimmed to its alpha bounds: an untrimmed full-canvas cel makes Unity's
--- Aseprite importer mis-slice the sprite (Assets/CLAUDE.md). A frame with no pixels gets no cel.
+-- Aseprite importer mis-slice the sprite. A frame with no pixels gets no cel.
 local file  = app.params["file"]
 local name  = app.params["layer"]
 local dir   = app.params["dir"]

@@ -6,7 +6,7 @@ half an ellipsoid; footed(), a part on its declared `foot`; from_above(), a dome
 body(): a marked solid or a `round`, one body on one axis; wall_planes() and boxes(): where the marked
 walls, tops and logs stand; Upright: a closed solid even about an upright axis (axis_of()): Stack, a `trunk`, every drawn row a level slice, a trunk
 carried on behind what covers it (behind()), Leaves, `tiers`, and Crown, a `crown`, whose slices are shaped by the leaves' lowest edge, and blocks.Block; Rod: a `log`, round about a line on the ground (cut_ends(), direction());
-strands(): upright()'s section and that of `fronds` with `ribs`, round across every strand; Limbs: every other strand, a solid; ribbed(): the light of `fronds` with a line on each; stem(): the trunk of `branches`. Which recipe solves a part is solve.solve()'s choice (the marks; sorting.py says what unmarked paint hangs on).
+strands(): upright()'s section and that of `fronds` with `ribs`, round across every strand; Limbs: every other strand, a solid; ribbed(): the light of `fronds` with a line on each; stem(): the trunk of `branches`. Which recipe solves a part is solve.solve()'s choice (the marks; supports.py says what unmarked paint hangs on).
 """
 
 from collections import namedtuple
@@ -17,7 +17,7 @@ from scipy.sparse.csgraph import dijkstra
 from scipy.sparse.linalg import spsolve
 
 import masks
-import solid
+import raycaster
 
 WALL_FIT = 1.0      # px: a wall's runs chain while their bottoms stay this close to one straight line
 WALL_SNAP = 0.25    # a wall slope under this faces south: keeps hand-painted fronts square (crates, pillar)
@@ -98,7 +98,7 @@ def hung(alpha, over=None, hollow=None):
     rows, cols = np.nonzero(alpha)
     a = (cols.max() - cols.min() + 1) / 2
     half = (rows.max() - rows.min() + 1) / 2
-    b = a * solid.K if a * solid.K < half else half / np.sqrt(2)       # ponytail: too flat for K leaves no height; it gets less depth instead
+    b = a * raycaster.K if a * raycaster.K < half else half / np.sqrt(2)       # known limit: too flat for K leaves no height; it gets less depth instead
     c = np.sqrt(half * half - b * b)
     centre = len(alpha) - 1 - (rows.min() + rows.max()) / 2            # the shape's middle, drawn above the line
     contact = centre - c if over is None else over                     # its middle's north, where it touches what it is on
@@ -109,7 +109,7 @@ def hung(alpha, over=None, hollow=None):
 def shape(alpha, over=None, hollow=None):
     """hung()'s depth and, for its light, the slope of that depth map -> (north px, back px, world normal (H, W, 3): east, north, up),
     all per pixel and relative to the ground line (the canvas's bottom row). North may be negative: south of the line.
-    ponytail: only what casts from another solid still takes its light from here, an actor (actors.py) and `fronds` with no
+    known limit: only what casts from another solid still takes its light from here, an actor (actors.py) and `fronds` with no
     `ribs`; it goes when both are lit from their own."""
     egg = hung(alpha, over, hollow)
     inner = (slice(PAD, -PAD),) * 2
@@ -133,7 +133,7 @@ def mound(alpha, hollow=None):
     a = (cols.max() - cols.min() + 1) / 2
     foot = len(alpha) - 1 - rows.max()                                 # the part's lowest row, drawn above the line
     tall = rows.max() - rows.min() + 1
-    b = a * solid.K if tall >= 2 * a * solid.K + 1 else max((tall - 1) / 2, 0.5)
+    b = a * raycaster.K if tall >= 2 * a * raycaster.K + 1 else max((tall - 1) / 2, 0.5)
     c = np.sqrt(max((tall - b) ** 2 - b * b, 1.0))
     return _egg(alpha, ((cols.max() + cols.min()) / 2, foot + b, 0.0), (a, b, c), hollow)
 
@@ -181,7 +181,7 @@ def from_above(shape, oval):
     a, b = (np.ptp(cols) + 1) / 2, (np.ptp(rows) + 1) / 2
     drawn, X = _padded(shape)
     east, up = (X - (cols.max() + cols.min()) / 2) / a, (drawn - (shape[0] - 1 - (rows.max() + rows.min()) / 2)) / b
-    z = solid.K * a * np.sqrt(np.maximum(1 - east ** 2 - up ** 2, 0.0))
+    z = raycaster.K * a * np.sqrt(np.maximum(1 - east ** 2 - up ** 2, 0.0))
     return Lump(drawn - z / 2, z * z / 4, z * z / 4)
 
 
@@ -213,14 +213,14 @@ def surface_normal(m):
 
 
 def proportion(part):
-    """How deep a round is for its width, and how deep its base runs: solid.K as deep as wide at the base oval's widest row (its
+    """How deep a round is for its width, and how deep its base runs: raycaster.K as deep as wide at the base oval's widest row (its
     own depth up), no deeper than the drawn height leaves."""
     rows, cols = np.nonzero(part)
     tall, span = np.ptp(rows) + 1, np.unique(rows)[::-1]
     left, right = (np.interp(np.arange(tall), rows.max() - span, f(cols, rows, span)) for f in (ndimage.minimum, ndimage.maximum))
     half, deep = (right - left + 1) / 2, 0.0
     for _ in range(tall):
-        deep = max(min(solid.K * half[min(int(round(deep)), tall - 1)], (tall - 1) / 2), 0.5)
+        deep = max(min(raycaster.K * half[min(int(round(deep)), tall - 1)], (tall - 1) / 2), 0.5)
     return deep / half[min(int(round(deep)), tall - 1)], deep
 
 
@@ -230,7 +230,7 @@ def body(part, top=None, foot=None, base=0.0, axis=None):
     shading agree: at every height its section is an oval as wide as the paint drawn there, all of one proportion.
 
     The oval's depth is the drawn one's: foot (H, W) bool, the object's declared footprint, gives its width, depth and
-    middle (on the ground drawn = north, so its rows are depth); with none it is solid.K as deep as wide, and no
+    middle (on the ground drawn = north, so its rows are depth); with none it is raycaster.K as deep as wide, and no
     deeper than the drawn height leaves. The axis stands at the middle of that oval, whose near edge is the lowest
     row, so the section at height z is drawn, at its widest, z + axis up. axis: the north of the body it is stacked
     on, shared. base: the height it stands at.
@@ -239,7 +239,7 @@ def body(part, top=None, foot=None, base=0.0, axis=None):
     A ray through a pixel drawn D runs north n, up D - n; its first and last points inside are front and back, held
     at the height it stands on. A pixel the ovals miss (a tuft past the outline's rows) copies the nearest hit. Normals
     are the body's own (the oval across, the profile's slope up), so a held pixel cannot tilt one.
-    ponytail: every narrowing is read as height, so a disc lying flat stands as a dome; an envelope fit if one is drawn."""
+    known limit: every narrowing is read as height, so a disc lying flat stands as a dome; an envelope fit if one is drawn."""
     h = part.shape[0]
     top = np.zeros(part.shape, bool) if top is None else top & part
     rows, cols = np.nonzero(part)
@@ -415,7 +415,7 @@ def wall_planes(face, open_below):
                              np.abs(np.polyval(np.polyfit(x[i:], y[i:], 1), x[i:]) - y[i:]).max()), i)
                         for i in range(3, len(x) - 2)]
                 bend = min(bend) if bend else (np.inf, 0)
-                notes.append(f"W wall {masks.where(ids == k)} " + (f"bends at x{int(x[bend[1]])}: two faces in one colour? paint the far one in another colour"
+                notes.append(f"W wall {masks.bounds_text(ids == k)} " + (f"bends at x{int(x[bend[1]])}: two faces in one colour? paint the far one in another colour"
                              if bend[0] <= WALL_FIT else f"bottom edge is no straight line ({off:.0f} px off)") + "; it faces south")
                 slope = 0.0
         info[k] = (0.0 if abs(slope) < WALL_SNAP else float(slope), side)
@@ -461,9 +461,9 @@ def boxes(face, top_colour, round_colour, log_colour, swatch, alpha, thick=0.0):
             elif low + 1 < h and drums[low + 1, c]:
                 on.append(drums[low + 1, c])
         if len(on) > len(under):
-            caps[t] = masks.most(on)
+            caps[t] = masks.most_common(on)
         elif under:
-            owner[t] = masks.most(under)
+            owner[t] = masks.most_common(under)
             meet[t] = [e for e, u in zip(edge, under) if u == owner[t]]
         else:                                                          # no wall under it: on the ground here; solve() lifts it onto unmarked paint under it
             heights[t] = 0.0
@@ -481,12 +481,12 @@ def boxes(face, top_colour, round_colour, log_colour, swatch, alpha, thick=0.0):
         painted = swatch[patch][~np.isnan(swatch[patch])]
         base = 0.0
         if painted.size:
-            n0 = masks.most(painted)
+            n0 = masks.most_common(painted)
             ref = int(np.median(cols[(swatch[patch] == n0)]))
         else:
             below_ = [tops[rows[cols == c].max() + 1, c] for c in np.unique(cols) if rows[cols == c].max() + 1 < h]
             under = [t for t in below_ if t in heights]
-            base = heights[masks.most(under)] if 2 * len(under) >= len(np.unique(cols)) else 0.0
+            base = heights[masks.most_common(under)] if 2 * len(under) >= len(np.unique(cols)) else 0.0
             n0 = lows[ref] - base
         north[patch] = n0 + slope * (cols - ref)
         normal[patch] = np.array([slope, -1.0, 0.0]) / np.hypot(slope, 1.0)
@@ -500,14 +500,14 @@ def boxes(face, top_colour, round_colour, log_colour, swatch, alpha, thick=0.0):
             region = patch if t is None else tops == t
             back[region] = np.maximum(np.minimum(drawn[region] - base, far), north[region])
         bases[k], fars[k] = base, far
-        notes.append(f"wall {masks.where(patch)} s={slope:.2f} faces {facing(slope)} n0={n0:.1f}" + (f" on a top {base:.0f} up" if base else ""))
+        notes.append(f"wall {masks.bounds_text(patch)} s={slope:.2f} faces {facing(slope)} n0={n0:.1f}" + (f" on a top {base:.0f} up" if base else ""))
 
     def stands_on(patch, lows):
         """(base height, the wide wall it touches): the top under it, or else where that wall stands."""
         under = [tops[low + 1, c] for c, low in lows.items() if low + 1 < h and tops[low + 1, c] in heights]
         near = walls[ndimage.binary_dilation(patch, np.ones((3, 3))) & np.isin(walls, wide)]
-        k = masks.most(near) if near.size else 0
-        return heights[masks.most(under)] if under else bases.get(k, 0.0), k
+        k = masks.most_common(near) if near.size else 0
+        return heights[masks.most_common(under)] if under else bases.get(k, 0.0), k
 
     def column_lows(rows, cols):
         return {c: rows[cols == c].max() for c in np.unique(cols)}
@@ -519,11 +519,11 @@ def boxes(face, top_colour, round_colour, log_colour, swatch, alpha, thick=0.0):
         base, near = stands_on(patch, lows)
         painted = swatch[patch][~np.isnan(swatch[patch])]
         for c, low in lows.items():
-            north[rows[cols == c], c] = masks.most(painted) if painted.size else drawn[low, c] - base
+            north[rows[cols == c], c] = masks.most_common(painted) if painted.size else drawn[low, c] - base
         back[patch] = np.maximum(np.minimum(drawn[patch] - base, fars.get(near, north[patch].max())), north[patch])
         slope = info[k][0]
         normal[patch] = np.array([slope, -1.0, 0.0]) / np.hypot(slope, 1.0)
-        notes.append(f"wall sliver {masks.where(patch)} s={slope:.2f} faces {facing(slope)}")
+        notes.append(f"wall sliver {masks.bounds_text(patch)} s={slope:.2f} faces {facing(slope)}")
 
     rises = {d: stands_on(drums == d, column_lows(*np.nonzero(drums == d)))[0] for d in range(1, drum_count + 1)}
 
@@ -535,7 +535,7 @@ def boxes(face, top_colour, round_colour, log_colour, swatch, alpha, thick=0.0):
         patch = logs == d
         caps_ = cut_ends(patch, walls)
         ends = np.isin(walls, caps_)
-        notes = [n for n in notes if not any(f"wall {masks.where(walls == k)} " in n or f"wall sliver {masks.where(walls == k)} " in n for k in caps_)]
+        notes = [n for n in notes if not any(f"wall {masks.bounds_text(walls == k)} " in n or f"wall sliver {masks.bounds_text(walls == k)} " in n for k in caps_)]
         walls[ends] = 0
         whole = patch | ends
         rows, cols = np.nonzero(whole)
@@ -548,9 +548,9 @@ def boxes(face, top_colour, round_colour, log_colour, swatch, alpha, thick=0.0):
         for k in caps_:                                                # its paint is the flat end, up to the rim
             end = ends & (faces_ == k)
             normal[end] = rod.facing(end)
-        notes.append(f"log {masks.where(patch)} runs {angle:.0f} deg, {2 * rod.r(rod.a):.0f} to {2 * rod.r(rod.b):.0f} thick" + (f", {len(caps_)} cut end(s)" if caps_ else ""))
+        notes.append(f"log {masks.bounds_text(patch)} runs {angle:.0f} deg, {2 * rod.r(rod.a):.0f} to {2 * rod.r(rod.b):.0f} thick" + (f", {len(caps_)} cut end(s)" if caps_ else ""))
         if not sure:
-            notes.append(f"warning this `log` {masks.where(patch)} is about as long as it is wide, so the way it runs ({angle:.0f} deg) is a guess: "
+            notes.append(f"warning this `log` {masks.bounds_text(patch)} is about as long as it is wide, so the way it runs ({angle:.0f} deg) is a guess: "
                          "paint its cut end as `wall`, or paint more of its length")
     normal[top & ~np.isin(tops, list(caps))] = (0.0, 0.0, 1.0)
     return Placed(north, back, normal, walls, tops, drums, logs, owner, caps, rises, rods, {k: slope for k, (slope, _) in info.items()}, notes)
@@ -622,7 +622,7 @@ class Lump(Solid):
     sightline and the square of half its thickness there, at or under 0 past its outline; soft: that square, smoother, whose slope is the light.
     grounded: the ground cuts it off; else that is left to who stood it (solve()'s clamp, which tells).
     Its skin is (n - middle)^2 - thickness^2, whose slope is finite on the outline, where the depth map's own is not.
-    `hollow` paint makes it a shell: the same skin, front and back, with air between (proof._slabs(); the caster draws no sides there, bake.HOLLOW)."""
+    `hollow` paint makes it a shell: the same skin, front and back, with air between (check_solids._slabs(); the caster draws no sides there, bake.HOLLOW)."""
 
     def __init__(self, middle, chord, soft, grounded=True):
         self.middle, self.chord, self.soft, self.grounded = middle, chord, soft, grounded
@@ -908,7 +908,7 @@ def strands(part, plane, base, foot=None):
     section across any strip whatever its direction (sqrt(2u) = sqrt(r^2 - x^2) on a strip of half-width r). foot: its
     pixels that stand on something, no edge there (Neumann); base: how high that is. -> (north, back) over the canvas."""
     drawn = (len(part) - 1 - np.indices(part.shape)[0]).astype(float)
-    reach = solid.K * np.sqrt(2 * np.maximum(inflate(part, foot, edge=True), 0))
+    reach = raycaster.K * np.sqrt(2 * np.maximum(inflate(part, foot, edge=True), 0))
     north = plane - reach
     return north, np.maximum(np.minimum(drawn - base, plane + reach), north)
 
@@ -1008,15 +1008,15 @@ def upright(part, base):
     h = part.shape[0]
     low = np.nonzero(part)[0].max()
     foot = part & (np.indices(part.shape)[0] == low)
-    plane = (h - 1 - low) - base + solid.K * foot.sum() / 2
+    plane = (h - 1 - low) - base + raycaster.K * foot.sum() / 2
     north, back = strands(part, plane, base, foot)
     return north, back, surface_normal(north), plane
 
 
 def demo():
-    """Self-check against the sphere worked by hand (solid.sphere()), and a log's rod."""
+    """Self-check against the sphere worked by hand (raycaster.sphere()), and a log's rod."""
     import detail                                                      # the picture frame; detail never imports shapes
-    alpha = solid.sphere()
+    alpha = raycaster.sphere()
     north, back, n = shape(alpha)
     rows = np.nonzero(alpha[:, 29])[0]
     low, top = rows.max(), rows.min()
@@ -1110,7 +1110,7 @@ def demo():
     # A dome from straight above, 30 wide and 32 long: its rim on the ground, its middle K * 15 up and facing up, its
     # sides facing out all round, the south one steeper: it leans that way by its height. Ribs with gaps stand and are lit as the whole dome there.
     n_, b_, w_ = from_above(ball.shape, ball).see(ball)
-    assert abs(height(n_)[ball].max() - solid.K * 15) < 0.05 and height(n_)[22, 5] < 2 and (height(b_)[ball] == 0).all()
+    assert abs(height(n_)[ball].max() - raycaster.K * 15) < 0.05 and height(n_)[22, 5] < 2 and (height(b_)[ball] == 0).all()
     assert w_[22, 19, 2] > 0.99 and w_[22, 5, 0] < -0.8 < 0.8 < w_[22, 34, 0] and w_[7, 19, 1] > 0.45 and w_[38, 19, 1] < -0.8
     ribs = ball & ((Y // 3) % 2 == 0)
     assert all(np.array_equal(p[ribs], q[ribs]) for p, q in zip((n_, b_, w_), from_above(ribs.shape, ball).see(ribs)))
@@ -1197,7 +1197,7 @@ def demo():
     strip = np.zeros((30, 20), bool)
     strip[:, 7:13] = True
     n_, b_ = strands(strip, 5.0, 0.0)
-    assert abs((b_ - n_)[10, 9] - 6 * solid.K) < 0.3 and abs((b_ + n_)[10, 9] - 10) < 1e-6 and b_[29, 9] <= max(n_[29, 9], 0)
+    assert abs((b_ - n_)[10, 9] - 6 * raycaster.K) < 0.3 and abs((b_ + n_)[10, 9] - 10) < 1e-6 and b_[29, 9] <= max(n_[29, 9], 0)
 
 
 if __name__ == "__main__":

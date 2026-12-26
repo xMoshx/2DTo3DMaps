@@ -31,11 +31,12 @@ python . test
 
 | Stage | Files |
 |---|---|
-| read the sheet and its marks | `ase.py`, `aseio.py`, `unit.py`, `masks.py` |
-| work out the solid | `infer_faces.py`, `solve.py`, `shapes.py`, `blocks.py`, `rocks.py`, `actors.py`, `plan.py` |
-| write the maps | `bake.py`, `detail.py`, `lights.py`, `cast_shape.py`, `stamp.py` |
-| check them | `check_faces.py`, `check_maps.py`, `proof.py` |
-| use them | `export.py`, `light.py`, `preview.py` |
+| read the settings, the sheet and its marks | `config.py`, `ase_format.py`, `aseprite.py`, `sheet_reader.py`, `user_data.py`, `masks.py` |
+| work out the solid | `face_maps.py`, `solve.py`, `shapes.py`, `blocks.py`, `facets.py`, `supports.py`, `actors.py`, `top_down.py` |
+| write the maps | `bake.py`, `detail.py`, `glow_light.py`, `shadow_mesh.py`, `stamp.py` |
+| check them | `check_marks.py`, `check_maps.py`, `check_solids.py`, `shading_score.py`, `review.py` |
+| use them | `export.py`, `shader.py`, `preview.py` |
+| test with | `raycaster.py`: draws solids whose true shape is known, and holds the camera's numbers |
 
 ## Change something
 

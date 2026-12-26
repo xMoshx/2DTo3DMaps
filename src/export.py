@@ -22,11 +22,11 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-import aseio
+import aseprite
 import bake
 import config
-import light
-import unit
+import shader
+import sheet_reader
 
 THIN = 1 / bake.PPU     # units: a shell's walls, and the least a solid is deep (paper): one art px
 
@@ -37,10 +37,10 @@ def write(path, last):
     out, names = bake.exports_dir(path), []
     if config.exports():
         os.makedirs(out, exist_ok=True)
-        ground = aseio.ground(path) if path.endswith(".aseprite") else None
-        for part in unit.baked_parts(path):
-            for ending, data in made(unit.read(path, part), ground).items():
-                names.append(os.path.basename(unit.name_of(path, part)) + ending)
+        ground = aseprite.ground(path) if path.endswith(".aseprite") else None
+        for part in sheet_reader.baked_parts(path):
+            for ending, data in unit_exports(sheet_reader.read(path, part), ground).items():
+                names.append(os.path.basename(sheet_reader.name_of(path, part)) + ending)
                 file = os.path.join(out, names[-1])
                 if isinstance(data, np.ndarray):
                     Image.fromarray(data).save(file)
@@ -59,11 +59,11 @@ def write(path, last):
 ENDINGS = "_color.png", "_normal.png", "_normal_y_down.png", "_depth_front.png", "_depth_back.png", "_depth.json", "_glow.png", ".glb"
 
 
-def made(u, ground):
-    """One unit's exports (unit.read's Unit, the sheet's ground row or None) -> {file ending: pixels, or bytes}."""
+def unit_exports(u, ground):
+    """One unit's exports (sheet_reader.read's Unit, the sheet's ground row or None) -> {file ending: pixels, or bytes}."""
     wanted, n, out = config.exports(), len(u.frames), {}
     paint = bake.uncrop(np.concatenate(u.frames, axis=1), u.below, (0, 0, 0, 0))
-    base = os.path.join(bake.maps_dir(u.path), os.path.basename(unit.name_of(u.path, u.part)))
+    base = os.path.join(bake.maps_dir(u.path), os.path.basename(sheet_reader.name_of(u.path, u.part)))
     normal, depth, glow = (bake.read_png(base + s + ".png") for s in ("_normal", "_depth", "_emission"))
     h, w = paint.shape[0], paint.shape[1] // n
     ground = h if ground is None else ground
@@ -74,7 +74,7 @@ def made(u, ground):
     if normal is not None and "normal_y_down" in wanted:
         out["_normal_y_down.png"] = np.dstack([normal[..., 0], 255 - normal[..., 1], normal[..., 2]])
     if depth is not None and "depth" in wanted:
-        span, zero = light.Look.north_max * light.Look.ppu, light.Look.north_zero * light.Look.ppu
+        span, zero = shader.Look.north_max * shader.Look.ppu, shader.Look.north_zero * shader.Look.ppu
         floor = (ground - 0.5 - np.arange(h)[:, None] + zero) / span * 255                 # flat paint lies on the ground: it is as far back as it is drawn up
         for name, c in ("_depth_front.png", 0), ("_depth_back.png", 2):
             north = np.where(depth[..., 3] < 32, floor, depth[..., c])
@@ -84,22 +84,22 @@ def made(u, ground):
     if glow is not None and glow[..., 0].any() and "glow" in wanted:
         out["_glow.png"] = glow[..., 0]
     if depth is not None and "solid" in wanted:
-        solids = [solid(sp) for sp in light.sprites(u, ground)]
+        solids = [solid(sp) for sp in shader.sprites(u, ground)]
         if any(len(triangles) for _, triangles in solids):
-            out[".glb"] = glb(solids, _worn(paint, n), h - ground, os.path.basename(unit.name_of(u.path, u.part)))
+            out[".glb"] = glb(solids, _skin_colours(paint, n), h - ground, os.path.basename(sheet_reader.name_of(u.path, u.part)))
     return out
 
 
 # --------------------------------------------------------------------------- the solid ---
-# Which way round each side's two triangles go so that they face out (light.relief_cells: a quad is low, high, low, high).
+# Which way round each side's two triangles go so that they face out (shader.relief_cells: a quad is low, high, low, high).
 _OUT, _IN = ((0, 1, 2), (2, 1, 3)), ((0, 2, 1), (2, 3, 1))
-_FACING = _IN, _OUT, _OUT, _IN, _IN, _OUT                             # light.SIDES
+_FACING = _IN, _OUT, _OUT, _IN, _IN, _OUT                             # shader.SIDES
 
 
 def solid(sp):
-    """What a sprite's maps cast (light.relief_cells, and the mesh of their own) as one closed skin -> (points (N, 3) world units,
+    """What a sprite's maps cast (shader.relief_cells, and the mesh of their own) as one closed skin -> (points (N, 3) world units,
     triangles (T, 3), every one facing out). The walls between cells that meet are left out. Hollow paint is a shell."""
-    (front, back, *_), _ = light.relief_cells(sp)
+    (front, back, *_), _ = shader.relief_cells(sp)
     on = sp.casts.ravel()
     shell = on & sp.hollow.ravel()
     along = lambda at, far: np.maximum(at + np.array([0, far, -far]), (-np.inf, -np.inf, 0))    # down the sightline, which crosses every drawn face
@@ -152,7 +152,7 @@ def closed(triangles):
     return not np.bincount(at.ravel(), way).any()
 
 
-def _worn(paint, n):
+def _skin_colours(paint, n):
     """The paint as a solid wears it, RGB: what is not drawn takes its nearest paint's colour, for the solid is rounder than its drawing."""
     out = []
     for f in np.split(paint, n, axis=1):
@@ -164,9 +164,9 @@ def _worn(paint, n):
 
 def glb(solids, texture, below, name):
     """solid()s, one a frame, as a binary glTF 2.0 file: a mesh and a node each, side by side as the frames are, y up and the viewer at +z.
-    texture: _worn()'s strip, whose frames are the canvas; below: its rows under the ground line."""
+    texture: _skin_colours()'s strip, whose frames are the canvas; below: its rows under the ground line."""
     h, w = texture.shape[0], texture.shape[1] // len(solids)
-    ppu, image = light.LOOK.ppu, io.BytesIO()
+    ppu, image = shader.LOOK.ppu, io.BytesIO()
     Image.fromarray(texture).save(image, "PNG")
     views, accessors, meshes, nodes, blob = [], [], [], [], bytearray()
 
@@ -203,7 +203,7 @@ def glb(solids, texture, below, name):
 
 def demo():
     """A box's solid is that box: closed, facing out, as big as it is. A shell is closed with air inside. The file holds what went in."""
-    sp = light.box_sprite(16, 32, 16)
+    sp = shader.box_sprite(16, 32, 16)
     points, triangles = solid(sp)
     assert closed(triangles) and abs(volume(points, triangles) - 0.5 * 1 * 0.5) < 0.02, volume(points, triangles)
     assert np.allclose(points.min(0), (0, 0, 0), atol=0.02) and np.allclose(points.max(0), (0.5, 0.5, 1), atol=0.02), (points.min(0), points.max(0))
@@ -218,7 +218,6 @@ def demo():
     assert len(file) == struct.unpack("<I", file[8:12])[0] and len(said["nodes"]) == 2 and said["buffers"][0]["byteLength"] == len(blob)
     assert (np.frombuffer(blob[first["byteOffset"]:][:first["byteLength"]], np.uint32).reshape(-1, 3) == shell).all()
     assert not any(a != b and a.endswith(b) for a in ENDINGS for b in ENDINGS)
-    print("export.py demo ok")
 
 
 if __name__ == "__main__":

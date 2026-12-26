@@ -1,5 +1,5 @@
 -- Renames layers and sets User Data in an existing .aseprite; pixels, frames and tags are left as they are
--- (aseio.edit_layers checks that). Params:
+-- (aseprite.edit_layers checks that). Params:
 --   file    the .aseprite to edit (saved in place)
 --   rename  optional: "old>new|old>new": a layer or group, "group/name" for a layer inside a part's group
 --   data    optional: "name>text|name>text": the layer's or group's User Data; an empty text clears it

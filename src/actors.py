@@ -1,4 +1,4 @@
-"""Characters (Art/Characters: enemies, bosses, the player's rig, and what it holds). A character is a solid like any prop: solve.fill() solves it,
+"""Characters, and what they hold (the settings' `actors`). A character is a solid like any prop: solve.fill() solves it,
 marks and all, but paint with no mark on it is not a lump, it is an upright figure (Figure): every drawn row a round about one upright axis, as
 deep as it is wide and no deeper than a body is at that height (half_depths()). Its axis is the sheet's (bake.body_plane()), or that of the marked thing it rests on; the
 painted Depth layer moves it, and marked things, from there. picture() is its light: the slope of that solid, leaned a little toward the
@@ -26,7 +26,7 @@ LEAN = 0.6
 TEXTURE = 0.05          # a character's skin is painted in big neighbour steps that are shading, not cuts: a whisper of grain
 SMOOTH = 1.6, 0.8       # px, down and across: how far a figure's skin is evened out for its light, so a drawn row's jags are no ridges
 # The body curve: (height above the ground line, thickness front to back), fractions of the character's height.
-# Legs, torso, neck, head, crown. ponytail: one curve for every actor and facing; a per-sheet scale if a bulky or
+# Legs, torso, neck, head, crown. known limit: one curve for every actor and facing; a per-sheet scale if a bulky or
 # thin character reads wrong.
 BODY = np.array([(0, 0.24), (0.25, 0.24), (0.32, 0.31), (0.58, 0.31), (0.64, 0.21), (0.72, 0.28), (0.88, 0.28),
                  (1, 0.1)], np.float32)
@@ -34,7 +34,7 @@ BODY = np.array([(0, 0.24), (0.25, 0.24), (0.32, 0.31), (0.58, 0.31), (0.64, 0.2
 
 
 def light(frame):
-    """A character frame's semi-transparent paint, a glow: light whatever the marks say (unit.Unit.lit())."""
+    """A character frame's semi-transparent paint, a glow: light whatever the marks say (sheet_reader.Unit.lit())."""
     return (frame[..., 3] > 0) & (frame[..., 3] < 255)
 
 

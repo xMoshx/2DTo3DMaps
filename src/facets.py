@@ -12,7 +12,7 @@ from scipy import ndimage
 import blocks
 import masks
 import shapes
-import sorting
+import supports
 
 # What the fit of the sides holds to, and how much each px of it counts (_sides()).
 EDGE = 3.0      # two sides meet where the paint changes from one to the other
@@ -30,7 +30,7 @@ FEW = 3         # px: a plane needs that many; under it the paint goes with the 
 def cut(whole, facets, lid, foot=None):
     """whole (H, W) bool: a rock's paint; facets (H, W): the number of the side painted at each pixel, 0 none; lid (H, W) bool: its
     `top`, or none; foot (H, W) bool or None. -> (the solid, north, back, world, note); north and back are its body's, for the
-    paint the solid misses. Unmarked paint is round, but a slip under sorting.SPECK px goes with the side nearest it."""
+    paint the solid misses. Unmarked paint is round, but a slip under supports.SPECK px goes with the side nearest it."""
     north, back, _, axis, _ = shapes.body(whole, lid, foot)
     drawn, x = (len(whole) - 1 - np.indices(whole.shape)[0]).astype(float), np.indices(whole.shape)[1].astype(float)
     numbers = np.where(whole & ~lid, facets, 0)
@@ -39,7 +39,7 @@ def cut(whole, facets, lid, foot=None):
     for i, k in enumerate(ids):
         side[numbers == k] = i
     bare = whole & ~lid & (side < 0)
-    if ids and bare.sum() < sorting.SPECK:
+    if ids and bare.sum() < supports.SPECK:
         _, (r, c) = ndimage.distance_transform_edt(side < 0, return_indices=True)
         side[bare], bare = side[r, c][bare], np.zeros_like(bare)
     side[lid] = TOP
@@ -58,7 +58,7 @@ def cut(whole, facets, lid, foot=None):
     world[lid] = 0.0, 0.0, 1.0
     if round_ is not None:
         world[bare] = round_.see(bare)[2][bare]
-    return solid, north, back, world, f"rock {masks.where(whole)} {len(ids)} sides, axis n={axis:.1f} ({2 * solid.deep:.0f} deep)"
+    return solid, north, back, world, f"rock {masks.bounds_text(whole)} {len(ids)} sides, axis n={axis:.1f} ({2 * solid.deep:.0f} deep)"
 
 
 def _climb(lid, up):
@@ -167,7 +167,6 @@ def demo():
     plain, _, _, all_round, _ = cut(ball, np.zeros(ball.shape, int), np.zeros_like(ball))
     assert np.ptp(world[chip], axis=0).max() < 1e-9 and np.allclose(world[ball & ~chip], all_round[ball & ~chip])
     assert solid.depth(np.array([14.0]), np.array([8.0])) == plain.depth(np.array([14.0]), np.array([8.0])) and solid.deep > 3
-    print("rocks.py demo ok")
 
 
 if __name__ == "__main__":

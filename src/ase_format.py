@@ -6,7 +6,7 @@ as the Aseprite command line would write it, without starting Aseprite: about 5 
     File.listing(hidden)        -> the layers as `--list-layers` gives them
 
 It holds what most sheets use: RGBA, indexed or grey sprites of normal layers. For anything else (another
-blend mode, a tilemap, a reference layer, a moved z-index) it raises Unsupported and aseio asks Aseprite instead: a
+blend mode, a tilemap, a reference layer, a moved z-index) it raises Unsupported and aseprite.py asks Aseprite instead: a
 wrong picture would be silent. Compared with Aseprite itself over a game's 300 sheets: the same pixels.
 """
 import struct
@@ -246,7 +246,6 @@ def demo():
         except Unsupported:
             continue
         raise AssertionError("a picture this reader can't draw must be refused")
-    print("ase: ok")
 
 
 if __name__ == "__main__":

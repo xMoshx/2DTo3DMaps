@@ -4,7 +4,7 @@
 
 Writes .2DTo3DMaps/preview/review/<folder>.png (per sheet: paint, kind, the face map on disk and the new one,
 both shaded by three suns) and REVIEW.md beside them: one line per sheet with the marks painted, the change
-against the map on disk, the lint, and, from review_notes.json beside it when present ({"<unit.name_of>":
+against the map on disk, the lint, and, from review_notes.json beside it when present ({"<sheet_reader.name_of>":
 {"confidence": ..., "look": ...}}), how sure the painting pass was and what to look at in the engine.
 """
 import json
@@ -14,8 +14,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import config
-import score_faces
-import unit
+import shading_score
+import sheet_reader
 
 ROWS = ("paint", "kind", "side", "old normals", "new normals", "old lit", "new lit")
 KIND_KEY = "kind colours: wall red, top yellow, round blue, lying cyan, flat white, stick brown, upright green, blob purple, attached pink, foot light green, dome orange"
@@ -34,7 +34,7 @@ def sheet_image(name, rows):
 
 
 def write(results):
-    """results: [(sheet path, part, infer_faces.run() result)]."""
+    """results: [(sheet path, part, face_maps.run() result)]."""
     out = config.cache("preview", "review")
     os.makedirs(out, exist_ok=True)
     notes_path = os.path.join(out, "review_notes.json")
@@ -45,9 +45,9 @@ def write(results):
              "overhead, low east; old above new). Change = the new map against the one on disk: largest normal turn,",
              "share of pixels that moved (> 2 deg or > 0.5 px), largest north move. Lint = errors / warnings",
              "(`python 2DTo3DMaps marks <sheet>` prints them). Score = how much of the paint's shading",
-             "inside its colour ramps the solved form explains, 0..1, under the sheet's fitted light (score_faces.py;",
+             "inside its colour ramps the solved form explains, 0..1, under the sheet's fitted light (shading_score.py;",
              "compare runs with --diff, the number alone means little across sheets).", ""]
-    named = [(*os.path.split(unit.name_of(path, part)), r) for path, part, r in results]
+    named = [(*os.path.split(sheet_reader.name_of(path, part)), r) for path, part, r in results]
     for folder in sorted({f for f, _, _ in named}):
         mine = [(n, r) for f, n, r in named if f == folder]
         images = [sheet_image(n, r["rows"]) for n, r in mine]
@@ -67,7 +67,7 @@ def write(results):
             e = sum(1 for level, _, _ in r["msgs"] if level == "E")
             w = sum(1 for level, _, _ in r["msgs"] if level == "W")
             note = notes.get(f"{folder}/{n}", {})
-            score = score_faces.label(r.get("score"))
+            score = shading_score.label(r.get("score"))
             lines.append(f"| {n} | {marks} | {change} | {e} / {w} | {score} | {note.get('confidence', '')} | {note.get('look', '')} |")
         lines.append("")
     with open(os.path.join(out, "REVIEW.md"), "w", encoding="utf-8", newline="\n") as f:

@@ -179,7 +179,6 @@ def demo():
                 assert why in str(e), (bad, str(e))
             else:
                 raise AssertionError(f"passed: {bad}")
-    print("config.py demo ok")
 
 
 if __name__ == "__main__":

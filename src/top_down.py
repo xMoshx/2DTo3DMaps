@@ -3,7 +3,7 @@ colour from paint.
 
 plan_map(): a frame's normals from its heights alone (height_normals()), a tile atlas's tile ringed by its world
 neighbour's 1 px edge (apron()); decode_heights(): a Height layer's swatches -> heights; tones_of(): a tile atlas's
-water palette (its TONES layer); spread_of(): where each of its tiles grows (its SPREAD layer). infer_faces.py reads the sheet's plan layers (plan_marks(), plan_heights(),
+water palette (its TONES layer); spread_of(): where each of its tiles grows (its SPREAD layer). face_maps.py reads the sheet's plan layers (plan_marks(), plan_heights(),
 the Unit's tile and variety, plan_tones()).
 """
 
@@ -155,7 +155,7 @@ def apron(x, tile, variety=frozenset(), bare=None):
     """A tile atlas (H, W[, C]) -> each tile in its own (tile + 2) px cell, ringed by the 1 px edge of the tile its
     world neighbour on that side would show: same row, the first column whose corners meet its own
     (TILE_CORNERS). Every tile that shares that corner pair shares that edge, so any one is the real
-    neighbour. ponytail: a neighbour of another variant row differs by noise only (site floor: 0.7 of 255 luma).
+    neighbour. known limit: a neighbour of another variant row differs by noise only (site floor: 0.7 of 255 luma).
     On a variety row (variety) a tile's column is no corner mask and any variant lies beside any, so its ring is its
     own edge again (measured on a laid floor, a row's mean edge drew lines). A bare tile (bare
     (rows, 16) bool: it holds a wall face) gets no ring: a face's form is its plane, its detail reads only itself."""

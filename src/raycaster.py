@@ -21,7 +21,7 @@ The sheet is albedo, HD-2D style: no light is painted in. A face's colour is its
 at the painter's level whichever way it faces; the sun, the sky and world lights shade it
 at runtime, and the prop's own pixels, cast at their depth,
 throw its self-shadows, so they turn with the day. Levels are chosen as a south face looks under the
-sky alone, and the engine's exposure makes up for it (light.Look.albedo_gain).
+sky alone, and the engine's exposure makes up for it (shader.Look.albedo_gain).
 Painters work in canvas pixels (X, Y, y down) or world points, whichever is natural: a
 front face maps 1:1 to pixels.
 """
@@ -317,7 +317,7 @@ class Render:
         self.north[Y, X] = np.maximum(p[:, 1], 0) * K
         # The far side at this height: a ray from well north, back along -y, through a point just
         # inside the surface (a ray along a top face would graze it). The furthest solid on the
-        # line, so a gap between two parts on it is filled (ponytail: fine for one prop a sheet).
+        # line, so a gap between two parts on it is filled (known limit: fine for one prop a sheet).
         q = p - n * 2e-3
         far = np.full(len(p), 20.0)
         tb, _, _ = self.trace(np.stack([q[:, 0], far, q[:, 2]], 1), np.tile([0.0, -1.0, 0.0], (len(p), 1)), 0.0,
@@ -520,7 +520,7 @@ def back_strip(codes):
 
 
 def save_faces(base, maps, solved):
-    """<base>.png (unit.face_map()): the face maps of every frame side by side, as
+    """<base>.png (sheet_reader.face_map()): the face maps of every frame side by side, as
     the bake reads them. Maps from Render.faces carry the back depth as a fifth channel,
     written to <base>_back.png (red, encoded like the face map's alpha; alpha SOLID). A tree's
     sixth and seventh, its cast's axis and half depth (solve()'s, shapes.Stack), go to that file's green and blue.
@@ -561,7 +561,6 @@ def demo():
     m[62, 15] = True
     r.grow(m, 1, 0)                                                   # one pixel past the west edge
     assert ramp[62, 15] == "stone" and r.north[62, 15] == r.north[62, 16] and n[62, 15, 1] < -0.99
-    print("solid.py ok")
 
 
 if __name__ == "__main__":

@@ -221,13 +221,13 @@ def arch(part, frame, axis, seat, said):
     points = np.concatenate(points)
     points[:, 2] = np.maximum(points[:, 2], 0)                                          # nothing hangs into the ground
     return points, np.concatenate(triangles), \
-        f"casts as {count} leaves round {masks.where(part)}: reach {a.ring + a.out:.0f} px, tips {a.tall * (1 - np.sin(a.end)):.0f} under the ring, {miss:.1f} px off the paint"
+        f"casts as {count} leaves round {masks.bounds_text(part)}: reach {a.ring + a.out:.0f} px, tips {a.tall * (1 - np.sin(a.end)):.0f} under the ring, {miss:.1f} px off the paint"
 
 
 RECIPES = {"fronds": ("ribs", arch)}        # a mark -> (the data layer that says its shape, the recipe); the layer's tokens are PARAMS
 
 
-def said(tokens):
+def parameters(tokens):
     """The parameters a recipe layer's User Data gives -> {name: value}."""
     out = {k: user_data.number(tokens, k, None, zero=zero) for k, zero in PARAMS.items()}
     out = {k: v for k, v in out.items() if v is not None}
@@ -236,7 +236,7 @@ def said(tokens):
     return out
 
 
-def packed(meshes):
+def to_json(meshes):
     """One frame's meshes [(points, triangles, note)] -> the sidecar's frame: flat lists, points to 1/100 px."""
     points, triangles, at = [], [], 0
     for p, t, _ in meshes:
@@ -279,7 +279,7 @@ def demo():
         assert len(points) == 5 * 4 * RINGS + 5 * 12
         assert float(note.rsplit(", ", 1)[1].split()[0]) < 3 * size, note
         assert abs(points[:, 2].min() - 0) >= 0 and abs(points[-12:, 2] - (30 * size - 1)).max() < 1e-6      # onto its stem
-    kept = arch(paint, frame, 4.0, (48.0, 5.0), said({"count=9", "deep=1", "width=4", "droop=20", "dip=0"}))[0][:9 * 4 * RINGS].reshape(9, RINGS, 4, 3)
+    kept = arch(paint, frame, 4.0, (48.0, 5.0), parameters({"count=9", "deep=1", "width=4", "droop=20", "dip=0"}))[0][:9 * 4 * RINGS].reshape(9, RINGS, 4, 3)
     rib = kept[:, :, 1]
     assert abs((rib[:, :, 2].max(1) - rib[:, -1, 2]) - 20).max() < 1                      # droop
     assert np.ptp(rib[:, 0, 2]) < 1e-6 and abs(rib[0, 0, 2] - rib[0, :, 2].max()) < 0.2     # no dip
@@ -289,7 +289,7 @@ def demo():
     assert arch(paint, np.zeros_like(frame), 4.0, (48.0, 5.0), {}) is None               # no lines: no shape of its own
     for bad in ("count=2", "count=4.5", "deep=0"):
         try:
-            said({bad})
+            parameters({bad})
             assert False, bad
         except ValueError:
             pass
@@ -297,4 +297,3 @@ def demo():
 
 if __name__ == "__main__":
     demo()
-    print("cast_shape.py demo ok")

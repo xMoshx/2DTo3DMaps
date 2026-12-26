@@ -67,7 +67,7 @@ In `Maps~/` beside the sheet, always written. `32.125` below is `128 * 64 / 255`
 | `_body.png` | see below | | | |
 | `_emission.png` | glows | glints (`Gloss`) | | |
 | `_height.png` | a top-down sheet's height: `R - 128` px | a tile atlas's `Spread` grey: 0 grows first, 254 last, 255 never; 0 all over with no such layer | 255 on its `wall` and `top` marks | 255 |
-| `_tones.png` | a tile atlas's water colours: a row per atlas row, a column per name in `plan.TONE_SLOTS` | | | |
+| `_tones.png` | a tile atlas's water colours: a row per atlas row, a column per name in `top_down.TONE_SLOTS` | | | |
 
 A top-down sheet (a `plan` layer) has `_height` and no `_depth`, and its normals are the world's own: x east, y north, z up. `_emission` is
 written only when something glows or glints.
@@ -102,20 +102,20 @@ in the picture (px from the top left), `north` how far behind the ground line it
 
 ## In Python
 
-After a bake, from the tool's folder, with the project's `2DTo3DMaps.json` found as always:
+After a bake, with the tool's `src/` folder on Python's path and the project's `2DTo3DMaps.json` found as always:
 
 ```python
-import aseio, light, unit
+import aseprite, shader, sheet_reader
 
 path = "C:/game/Art/Props/campfire.aseprite"
-for part in unit.baked_parts(path):                              # [None] for a sheet with no groups
-    for frame in light.sprites(unit.read(path, part), aseio.ground(path)):
+for part in sheet_reader.baked_parts(path):                              # [None] for a sheet with no groups
+    for frame in shader.sprites(sheet_reader.read(path, part), aseprite.ground(path)):
         frame.albedo, frame.n_art, frame.front, frame.back       # (H, W, ...) arrays; front and back in units north of the ground line
 ```
 
 ## In a shader
 
-`src/light.py` lights a sprite with nothing but these maps. Each step is a short function; port the ones you need:
+`src/shader.py` lights a sprite with nothing but these maps. Each step is a short function; port the ones you need:
 
 | Step | Function |
 |---|---|

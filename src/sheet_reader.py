@@ -2,8 +2,8 @@
 
 A unit is a sheet, or one part of a grouped prop (its top-level group). read() is the one reader of the art data:
 the paint, the shape marks, every hidden data layer, the clips (tags), the group's User Data tokens and the mark and
-plan layers' own User Data, each parsed once into a typed field. infer_faces.run(), bake.bake_unit(),
-check_maps.check_sheet() and light.sprites() all take the Unit, so a solve and a bake of one
+plan layers' own User Data, each parsed once into a typed field. face_maps.run(), bake.bake_unit(),
+check_maps.check_sheet() and shader.sprites() all take the Unit, so a solve and a bake of one
 sheet cannot read it two ways. Every boundary check on the art data lives here and fires for both stages, so a sheet
 that breaks one is not baked and keeps its old maps:
     a visible mark or data layer      it would draw in game
@@ -17,7 +17,7 @@ that breaks one is not baked and keeps its old maps:
     a `foot` layer                    with north= (a foot places the depth)
     an actor's `Depth` colour         not in depth.gpl; north= on its group
 A hidden layer whose name starts with NOTE is the artist's note: never read. A shape mark counts only on the paint
-(_marks crops it); a mark colour with no paint under it at all is kept as "lost", for check_faces to warn about.
+(_marks crops it); a mark colour with no paint under it at all is kept as "lost", for check_marks to warn about.
 Unit.of() builds one in memory (golden cases, demos) through the same token parse.
 
 read() is never cached: the stamp's Recorder records what ran (stamp.py), and a cache hit runs nothing.
@@ -30,21 +30,21 @@ import numpy as np
 from PIL import Image
 
 import actors
-import aseio
-import cast_shape
+import aseprite
+import shadow_mesh
 import config
 import masks
-import plan as plan_
+import top_down
 import user_data
 
-PLAN = "plan"       # the hidden layer of a sheet that lies on the floor (infer_faces.run_plan, plan.plan_map)
-HEIGHT = "Height"   # a plan sheet's hidden layer: each pixel's height in art px, height.gpl swatches (infer_faces.plan_heights)
+PLAN = "plan"       # the hidden layer of a sheet that lies on the floor (face_maps.run_plan, top_down.plan_map)
+HEIGHT = "Height"   # a plan sheet's hidden layer: each pixel's height in art px, height.gpl swatches (face_maps.plan_heights)
 STAND = "stand"     # depth.gpl swatches on a wall: its north (masks)
 TILE_KEY = "tile"   # the plan layer's User Data tile=<px>: the sheet is a tile atlas of px tiles
 THICK_KEY = "thick"   # the wall layer's User Data thick=<px>: every wall is at least that deep, a card (no top) a slab
 VARIETY_KEY = "variety"   # the plan layer's User Data variety=<row,row,..>: rows whose column is a variant, not a corner mask
 # Layers a reader takes as data, by name: shown, they would draw in game.
-DATA = ("foliage", masks.FOOT, masks.BULK, masks.DOME, masks.HOLLOW, masks.RIBS, "Glow", "Gloss", "Depth", STAND, HEIGHT, plan_.TONES, plan_.SPREAD, PLAN)
+DATA = ("foliage", masks.FOOT, masks.BULK, masks.DOME, masks.HOLLOW, masks.RIBS, "Glow", "Gloss", "Depth", STAND, HEIGHT, top_down.TONES, top_down.SPREAD, PLAN)
 NOTE = "_"     # a hidden layer whose name starts with this is the artist's note: never read
 LIGHTS = ("Glow", "Gloss")
 # The hidden layers each kind of sheet takes (kind_of()); any other stops its bake. `foliage` on a prop does nothing
@@ -52,13 +52,13 @@ LIGHTS = ("Glow", "Gloss")
 TAKES = {
     "prop": (*masks.SHAPES, "foliage", masks.FOOT, masks.BULK, masks.DOME, masks.HOLLOW, masks.RIBS, STAND, *LIGHTS),
     "floor": (PLAN, HEIGHT, *LIGHTS),
-    "tile atlas": (PLAN, HEIGHT, plan_.TONES, plan_.SPREAD, "top", "wall", *LIGHTS),
+    "tile atlas": (PLAN, HEIGHT, top_down.TONES, top_down.SPREAD, "top", "wall", *LIGHTS),
     "actor": ("Depth", *masks.SHAPES, masks.FOOT, masks.BULK, masks.DOME, masks.HOLLOW, *LIGHTS),    # a mark is placed by `Depth`, no `stand`
     "effect": LIGHTS,
 }
 KNOWN = tuple(dict.fromkeys(n for names in TAKES.values() for n in names))
 # The User Data tokens a hidden layer takes, by (kind, layer); every other hidden layer takes none.
-LAYER_TOKENS = {("prop", "wall"): (THICK_KEY + "=",), ("actor", "wall"): (THICK_KEY + "=",), ("prop", masks.RIBS): tuple(k + "=" for k in cast_shape.PARAMS), ("tile atlas", "wall"): (user_data.HEIGHT_KEY + "=",),
+LAYER_TOKENS = {("prop", "wall"): (THICK_KEY + "=",), ("actor", "wall"): (THICK_KEY + "=",), ("prop", masks.RIBS): tuple(k + "=" for k in shadow_mesh.PARAMS), ("tile atlas", "wall"): (user_data.HEIGHT_KEY + "=",),
                 ("tile atlas", PLAN): (TILE_KEY + "=", VARIETY_KEY + "="), ("actor", "Glow"): (user_data.LIGHT_FLAG,)}
 
 
@@ -87,7 +87,7 @@ class Unit:
     tile: int = None
     variety: frozenset = frozenset()
     wall_height: float = None
-    said: dict = dataclasses.field(default_factory=dict)    # {data layer: what its User Data says of the shape it stands for} (cast_shape.said())
+    said: dict = dataclasses.field(default_factory=dict)    # {data layer: what its User Data says of the shape it stands for} (shadow_mesh.parameters())
     below: int = 0          # canvas rows under a standing prop's `ground` slice, cropped off (read); the bake pads them back
 
     @property
@@ -146,7 +146,7 @@ def refuse_unread(path, part, names, kind):
     """Raises on what nobody would read (the module docstring's list): a visible mark, a hidden layer its kind does
     not take, a token on a hidden layer that takes none, a part that is not a top-level group. names: {name: visible},
     notes left out."""
-    tree = aseio.tree(path, "--all-layers")
+    tree = aseprite.tree(path, "--all-layers")
     if any("blendMode" not in l and "group" in l for l in tree):
         raise ValueError("a group inside a group is read as paint: keep every part a top-level group")
     if any("blendMode" not in l for l in tree) and any("blendMode" in l and "group" not in l for l in tree):
@@ -179,7 +179,7 @@ def read(path, part=None):
     tile = plan_tile(path, part)
     kind = kind_of(path, names, tile)
     refuse_unread(path, part, names, kind)
-    paint = aseio.read_aseprite(path, *(("--layer", part) if part else ()))
+    paint = aseprite.read_aseprite(path, *(("--layer", part) if part else ()))
     prop = is_prop(path)
     # A prop or a part keeps every frame: an engine lays a part's strip by its sheet's frame count,
     # and a part is often empty on some (an arm in the death frames).
@@ -188,7 +188,7 @@ def read(path, part=None):
     hidden = {}
     for n, visible in names.items():
         if not visible:                         # Aseprite answers an unknown --layer with the whole paint: listed only
-            frames = aseio.read_aseprite(path, "--layer", at(n))
+            frames = aseprite.read_aseprite(path, "--layer", at(n))
             hidden[n] = [frames[i] for i in keep]
     frames = [paint[i] for i in keep]
     on_floor = PLAN in names
@@ -196,7 +196,7 @@ def read(path, part=None):
     # its pivot stands it on, as an actor's depth is measured from it), so the slice is the ground for every sheet.
     below = 0
     if prop and not on_floor:
-        h, ground = frames[0].shape[0], aseio.ground(path)
+        h, ground = frames[0].shape[0], aseprite.ground(path)
         below = 0 if ground is None else max(0, h - ground)
         if below and any(f[ground:, :, 3].any() for f in frames):
             raise ValueError(f"paint below the `ground` slice (row {ground}): a prop stands on its ground line, nothing "
@@ -211,10 +211,10 @@ def read(path, part=None):
         for i, f, d in zip(keep, frames, data["Depth"]):
             off = swatches(d, palette)[1] & (f[..., 3] > 0)
             if off.any():
-                raise ValueError(f"frame {i + 1}: this `Depth` colour is not in depth.gpl {masks.where(off)} "
+                raise ValueError(f"frame {i + 1}: this `Depth` colour is not in depth.gpl {masks.bounds_text(off)} "
                                  f"({off.sum()} px): repaint it with a swatch")
     wall = layer_tokens(path, part, "wall")
-    thick = user_data.number(wall, THICK_KEY, None, zero=True)    # None: not written (check_faces tells a card from paper)
+    thick = user_data.number(wall, THICK_KEY, None, zero=True)    # None: not written (check_marks tells a card from paper)
     variety = layer_tokens(path, part, PLAN)
     variety = next((t for t in variety if t.startswith(VARIETY_KEY + "=")), None)
     variety = frozenset(int(r) for r in variety[len(VARIETY_KEY) + 1:].split(",")) if variety else frozenset()
@@ -225,15 +225,15 @@ def read(path, part=None):
             raise ValueError(f"wall marks need the `wall` layer's User Data {user_data.HEIGHT_KEY}=<px>: how tall the wall stands")
         if not tile:
             raise ValueError("wall marks need a tile atlas (the plan layer's tile=<px>): a face's height runs down its tile")
-    if plan_.TONES in data and not tile:
-        raise ValueError(f"a `{plan_.TONES}` layer needs a tile atlas (the plan layer's tile=<px>)")
+    if top_down.TONES in data and not tile:
+        raise ValueError(f"a `{top_down.TONES}` layer needs a tile atlas (the plan layer's tile=<px>)")
     tokens = group_tokens(path).get(part, set()) if part else set()
     if kind == "actor" and user_data.north_of(tokens) is not None:
-        raise ValueError(f"part {part}: nobody reads `north=` on a character. Paint its `Depth` layer; the game itself places a held part")
+        raise ValueError(f"part {part}: nobody reads `north=` on a character. Paint its `Depth` layer; the engine places a held part")
     return Unit(frames, [None] * len(frames) if on_floor else _marks(frames, shapes, data.get(STAND), thick), data,
-                aseio.clips(aseio.tags(path), len(paint)), path, part, keep, names, shapes, prop,
+                aseprite.clips(aseprite.tags(path), len(paint)), path, part, keep, names, shapes, prop,
                 thick=thick or 0.0, tile=tile, variety=variety, wall_height=wall_height, below=below,
-                said={n: cast_shape.said(layer_tokens(path, part, n)) for n, _ in cast_shape.RECIPES.values() if n in data},
+                said={n: shadow_mesh.parameters(layer_tokens(path, part, n)) for n, _ in shadow_mesh.RECIPES.values() if n in data},
                 glow_light=user_data.LIGHT_FLAG in layer_tokens(path, part, "Glow"),
                 **declared(tokens, part, hidden))
 
@@ -278,7 +278,7 @@ def face_map(path, part=None):
 def layers(path, part=None):
     """The sheet's layers, or with part only that group's children -> {name: visible}."""
     def listed(*flags):
-        return [l["name"] for l in aseio.tree(path, *flags) if l.get("group") == part and "blendMode" in l]
+        return [l["name"] for l in aseprite.tree(path, *flags) if l.get("group") == part and "blendMode" in l]
     shown = set(listed())
     return {n: n in shown for n in listed("--all-layers")}
 
@@ -291,13 +291,13 @@ def baked_parts(path):
 
 def parts(path):
     """A sheet's parts: its top-level groups, each solved as a sheet of its own; [] for an ungrouped sheet.
-    ponytail: one level only; a group inside a part is read as that part's paint, not as a part."""
-    return [l["name"] for l in aseio.tree(path, "--all-layers") if "blendMode" not in l and "group" not in l]
+    known limit: one level only; a group inside a part is read as that part's paint, not as a part."""
+    return [l["name"] for l in aseprite.tree(path, "--all-layers") if "blendMode" not in l and "group" not in l]
 
 
 def group_tokens(path):
     """The prop's parts -> their group User Data tokens (user_data.flags)."""
-    return {l["name"]: user_data.flags(l.get("data")) for l in aseio.tree(path, "--all-layers")
+    return {l["name"]: user_data.flags(l.get("data")) for l in aseprite.tree(path, "--all-layers")
             if "blendMode" not in l and "group" not in l}
 
 
@@ -308,7 +308,7 @@ def light_parts(path):
 
 def layer_tokens(path, part, name):
     """A layer's own User Data tokens (the `wall` layer's thick=, the `plan` layer's tile=); empty with no such layer."""
-    return user_data.flags(next((l.get("data") for l in aseio.tree(path, "--all-layers")
+    return user_data.flags(next((l.get("data") for l in aseprite.tree(path, "--all-layers")
                                  if l["name"] == name and l.get("group") == part), None))
 
 
