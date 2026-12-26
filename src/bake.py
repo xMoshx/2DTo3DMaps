@@ -40,7 +40,7 @@ count. Like a tile atlas's colour (colour()), that PNG is what the engine reads,
 What the settings' `export` asks for goes in Exports/ beside the sheet (export.py), its file names in the stamp's `exports`.
 
 Maps~/<sheet>.stamp also holds `ground`, the row bake.py measured from (an engine can check its own pivot
-against it). Freshness (stamp.py): the stamp holds a `faces` digest (the sheet plus what its face solve ran) and a
+against it; none for what a character holds, config.held(): it stands nowhere). Freshness (stamp.py): the stamp holds a `faces` digest (the sheet plus what its face solve ran) and a
 `maps` digest (the sheet, its Faces~ maps and what its bake ran), each with its dependency names (`faces_deps`,
 `maps_deps`). Each Faces~ map also carries its own `solved` record; a stale `faces`, or any face map whose record
 is not this digest (copied, half-solved, or solved for older paint), re-solves the sheet's Faces~ (face_maps.py) first; only sheets that already have a face map are
@@ -666,7 +666,7 @@ def bake_one(job):
                 fdeps, fh = sealed[path] if status == "ok" and path in sealed else (deps_of(old, "faces_deps"), old.get("faces"))
                 write_stamp(path, {"faces": fh, "faces_deps": DEPS.join(sorted(fdeps)) if fdeps else None,
                                    "maps": maps_digest(path, rec.deps), "maps_deps": DEPS.join(sorted(rec.deps)),
-                                   "ground": None if ground is None else str(ground),
+                                   "ground": None if ground is None or config.held(path) else str(ground),
                                    "tile": None if tile is None else str(tile),
                                    "texture": None if frames is None else str(frames),
                                    "exports": DEPS.join(exports),

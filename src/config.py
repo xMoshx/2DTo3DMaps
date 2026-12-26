@@ -124,6 +124,13 @@ def standing(path):
     return None if said is None else posixpath.normpath(f"{glob.escape(folder)}/{said}")
 
 
+def held(path):
+    """Whether this sheet is what a character holds (a sword): the sheets its settings name to show it standing are in another
+    folder, its holder's. It has no ground of its own."""
+    at = standing(path) if kind(path) == "actor" else None
+    return at is not None and posixpath.relpath(at, glob.escape(_within(rel(path), _said["actors"])[0])).startswith("..")
+
+
 def exports():
     """What to write of every sheet beside its maps (EXPORTS)."""
     return _said["export"]
@@ -164,6 +171,7 @@ def demo():
                 ["prop", "prop", None, "prop", "actor", "effect", "texture", None, None, None]
             assert standing(at("Art/Orcs/Orc 1/walk/a.png")) == "Art/Orcs/Orc 1/idle/*.aseprite" and standing(at("Art/Boss/a.png")) is None
             assert standing(at("Art/Swords/a.png")) == "Art/Orcs/*/idle/*.aseprite"
+            assert held(at("Art/Swords/a.png")) and not any(held(at(s)) for s in ("Art/Orcs/Orc 1/walk/a.png", "Art/Boss/a.png", "Art/a.png"))
             assert files("Art/*") == [] and [os.path.basename(p) for p in files("*")] == [NAME]
             _said = told({"sheets": ["."]})
             assert kind(at("a.png")) == kind(at("Art/a.png")) == "prop"

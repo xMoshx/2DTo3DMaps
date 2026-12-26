@@ -96,7 +96,7 @@ in the picture (px from the top left), `north` how far behind the ground line it
 
 **`<sheet>.png`, beside the sheet**: a tile atlas's or a texture's colour, on its exact canvas.
 
-**`<sheet>.stamp`**: what the maps were made from. 2DTo3DMaps reads it to know what changed; `ground` and `tile` in it are for you.
+**`<sheet>.stamp`**: what the maps were made from. 2DTo3DMaps reads it to know what changed; `ground` (the row the sheet stands on; none for what a character holds) and `tile` in it are for you.
 
 `Faces~/` holds the solver's own result, which the maps are made from. Nothing else needs it.
 
