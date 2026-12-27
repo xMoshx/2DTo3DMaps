@@ -64,7 +64,7 @@ def half_depths(north, height, ground):
 
 
 def height_of(frame, ground):
-    """A character's height in px, from the first frame of a sheet of it: its top row to the ground row."""
+    """How tall a character is in this frame of it, px: its top row to the ground row."""
     top = np.nonzero(frame[..., 3].any(1))[0]
     return max(1.0, float(ground - top[0]) if len(top) else 1.0)
 

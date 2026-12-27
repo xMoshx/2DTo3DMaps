@@ -6,8 +6,8 @@ the project it bakes for is there; the rest of 2DTo3DMaps takes it as given. The
 Each key names folders, from the file's own, with forward slashes; a * is any one name. Only `sheets` is usual:
     sheets     props, each a solid of its own; a sheet with a `plan` layer is a floor
     actors     {folder: the sheets that show its character standing, a glob from that folder ("idle/*.aseprite")}: characters,
-               and what they hold. Those sheets' feet say how far behind its ground line the body stands (bake.body_plane), one number for
-               everything in the folder. null for a character with no depth: it lies flat and casts nothing
+               and what they hold. Those sheets say how tall it stands (bake.figure_height) and, by its feet, how far behind its ground line
+               (bake.body_plane), one number each for everything in the folder. null for a character with no depth: it lies flat and casts nothing
     effects    light and flat marks: no body, so no depth
     textures   effects a material draws by exact UVs, flat unless they wear a prop's marks (MARKS.md): also exported as <sheet>.png, every frame side by side (bake.texture)
     skip       folders under those whose pictures are not sheets

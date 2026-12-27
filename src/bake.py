@@ -293,10 +293,8 @@ def feet_depths(frames, ground):
     return [s.max() for s in soles if s[-1].any()]
 
 
-def body_plane(path):
-    """How far north of its ground line, px, the body of the actor whose sheet this is stands: as deep as half its feet, so
-    their front is on the line, as the front of a prop is. The middle value over the sheets that show it standing
-    (config.standing), one for all of its sheets: its views, clips and rig parts stand together and never shift."""
+def standing_sheets(path):
+    """The sheets that show the actor whose sheet this is standing (config.standing), each with a `ground` slice."""
     at = config.standing(path)
     found = config.files(at)
     if not found:
@@ -305,7 +303,22 @@ def body_plane(path):
     for f in found:
         if aseprite.ground(f) is None:
             raise ValueError(f"no slice named `ground` in {config.rel(f)}: a character needs one, its bottom edge where the feet stand")
-    return float(np.median([d for f in found for d in feet_depths(aseprite.read_aseprite(f), aseprite.ground(f))]))
+    return found
+
+
+def body_plane(path):
+    """How far north of its ground line, px, the body of the actor whose sheet this is stands: as deep as half its feet, so
+    their front is on the line, as the front of a prop is. The middle value over the sheets that show it standing,
+    one for all of its sheets: its views, clips and rig parts stand together and never shift."""
+    return float(np.median([d for f in standing_sheets(path) for d in feet_depths(aseprite.read_aseprite(f), aseprite.ground(f))]))
+
+
+def figure_height(path, frames, ground):
+    """How tall, px, the character whose sheet this is (its frames, whole) stands: the middle value over the sheets that show it
+    standing, so it is as deep getting up as it is upright. What a character holds, or a character with no such sheets, is as tall as its first frame."""
+    if config.standing(path) is None or config.held(path):
+        return height_of(frames[0], ground)
+    return float(np.median([height_of(aseprite.read_aseprite(f)[0], aseprite.ground(f)) for f in standing_sheets(path)]))
 
 
 # ------------------------------------------------------------------------- emission ---
@@ -470,8 +483,8 @@ def bake_unit(u, ground):
     if figure:                                                          # solved here: its solid needs nothing a Faces~ map would keep
         if ground is None:
             raise ValueError("a character needs a `ground` slice: its bottom edge is where the feet stand")
-        whole = aseprite.read_aseprite(path)[0] if path.endswith(".aseprite") else frames[0]    # every part's height is the character's
-        solved = [actors.solved(f, n, n - plane, height_of(whole, ground), ground, m, {k: v[i] for k, v in u.data.items()})
+        tall = figure_height(path, aseprite.read_aseprite(path) if path.endswith(".aseprite") else frames, ground)    # every part's height is the character's
+        solved = [actors.solved(f, n, n - plane, tall, ground, m, {k: v[i] for k, v in u.data.items()})
                   for i, (f, n, m) in enumerate(zip(surface, norths, u.marks))]
         codes = [detail.encode(m.alpha, m.north, m.back, actors.picture(f, m), m.cast) for f, m in zip(surface, solved)]
         faces, back = [c[..., :4] for c in codes], [raycaster.back_strip(c[..., 4:]) for c in codes]
@@ -799,6 +812,16 @@ def demo():
     lifted = stand.copy()
     lifted[31] = 0
     assert feet_depths([stand, lifted], 32) == [2.5]
+    # Lying in its sheet's first frame it is as tall as it stands; held, or with nothing that shows it standing, it is as tall as it is drawn.
+    lying = np.where(np.arange(32)[:, None, None] < 20, 0, stand).astype(np.uint8)
+    kept = config.standing, config.held, config.files, aseprite.read_aseprite, aseprite.ground
+    try:
+        config.files, aseprite.read_aseprite, aseprite.ground = lambda at: ["idle"], lambda f: [stand], lambda f: 32
+        for at, held, tall in (("idle", False, 32.0), ("idle", True, 12.0), (None, False, 12.0)):
+            config.standing, config.held = lambda _: at, lambda _: held
+            assert figure_height("lie", [lying], 32) == tall
+    finally:
+        config.standing, config.held, config.files, aseprite.read_aseprite, aseprite.ground = kept
     code = lambda n: int(raycaster.north_code(np.float32(n / PPU)))
     m = actors.solved(stand, painted_north(stand, None, {}, 2.5), np.zeros((32, 20)), 32.0, 32)
     codes = detail.encode(m.alpha, m.north, m.back, actors.picture(stand, m), m.cast)
