@@ -9,7 +9,7 @@ Each key names folders, from the file's own, with forward slashes; a * is any on
                and what they hold. Those sheets' feet say how far behind its ground line the body stands (bake.body_plane), one number for
                everything in the folder. null for a character with no depth: it lies flat and casts nothing
     effects    light and flat marks: no body, so no depth
-    textures   effects a material draws by exact UVs: also exported as <sheet>.png, every frame side by side (bake.texture)
+    textures   effects a material draws by exact UVs, flat unless they wear a prop's marks (MARKS.md): also exported as <sheet>.png, every frame side by side (bake.texture)
     skip       folders under those whose pictures are not sheets
     export     no folders but names (EXPORTS): what else to write of every sheet, in formats other tools know, into Exports/ beside it (export.py)
 A folder inside another's is what its own key says: textures, effects, actors, sheets, in that order. An unknown key or a folder

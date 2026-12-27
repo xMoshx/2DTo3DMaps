@@ -158,7 +158,7 @@ def check_sheet(path):
         tones = os.path.exists(os.path.join(bake.maps_dir(path), unit + "_tones.png"))
         if floor and tones != (top_down.TONES in u.data):
             out.append(f"{unit}: " + ("a tones map but no `tones` layer (stale: delete it)" if tones else "a `tones` layer but no tones map"))
-        translucent, hollow = u.smoke, u.painted(masks.HOLLOW)
+        translucent, hollow = u.see_through, u.painted(masks.HOLLOW)
         solid_ = actor or "back" in strips and any(b[..., 1].any() for b in strips["back"])
         if "depth" in strips:
             bodies.append((unit, "body" in strips, solid_))

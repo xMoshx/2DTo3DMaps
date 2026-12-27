@@ -56,6 +56,7 @@ TAKES = {
     "actor": ("Depth", *masks.SHAPES, masks.FOOT, masks.BULK, masks.DOME, masks.HOLLOW, *LIGHTS),    # a mark is placed by `Depth`, no `stand`
     "effect": LIGHTS,
 }
+SHAPING = frozenset(TAKES["prop"]) - frozenset(LIGHTS)     # a mark that says what shape a thing has
 KNOWN = tuple(dict.fromkeys(n for names in TAKES.values() for n in names))
 # The User Data tokens a hidden layer takes, by (kind, layer); every other hidden layer takes none.
 LAYER_TOKENS = {("prop", "wall"): (THICK_KEY + "=",), ("actor", "wall"): (THICK_KEY + "=",), ("prop", masks.RIBS): tuple(k + "=" for k in shadow_mesh.PARAMS), ("tile atlas", "wall"): (user_data.HEIGHT_KEY + "=",),
@@ -94,6 +95,11 @@ class Unit:
     def plan(self):
         """A sheet on the floor: its hidden `plan` layer (its presence is what counts)."""
         return PLAN in self.layers
+
+    @property
+    def see_through(self):
+        """It shades what is behind it and is itself no surface to shade: a `smoke` part, and a marked texture (a cloud of dust)."""
+        return self.smoke or self.path is not None and config.kind(self.path) == "texture"
 
     def painted(self, name):
         """A data layer as a bool mask per frame; None per frame when the unit has no such layer."""
@@ -134,7 +140,7 @@ def declared(tokens, part, hidden=()):
 
 def kind_of(path, names, tile):
     """What kind of sheet a unit is, for TAKES: a floor sheet (a `plan` layer; with tile=, a tile atlas), a prop
-    (is_prop), an effect or an actor (config.kind)."""
+    (is_prop: a marked texture too), an effect or an actor (config.kind)."""
     if PLAN in names:
         return "tile atlas" if tile else "floor"
     if is_prop(path):
@@ -261,8 +267,10 @@ def _marks(frames, shapes, stand, thick):
 
 
 def is_prop(path):
-    """A sheet that is a thing of its own (config.kind): its depth comes from its face map's solid, and it keeps every frame."""
-    return config.kind(path) == "prop"
+    """A sheet that is a thing of its own: its depth comes from its face map's solid, and it keeps every frame. What the settings
+    say is one (config.kind), and a texture sheet with a prop's mark on it (a cloud of dust, which casts); one with none is a flat effect."""
+    kind = config.kind(path)
+    return kind == "prop" or kind == "texture" and path.endswith(".aseprite") and any(l["name"] in SHAPING for l in aseprite.tree(path, "--all-layers"))
 
 
 def name_of(path, part=None):
@@ -337,6 +345,7 @@ def demo():
     assert d["smoke"] and d["north"] == 2 and not d["light"]
     assert declared({"light", "north=0"}, "fire")["north"] == 0
     assert declared(set(), "rock", {"foot"})["north"] is None                    # a foot with no placing token
+    assert masks.FOOT in SHAPING and "round" in SHAPING and not SHAPING & set(LIGHTS)    # a texture with only light on it stays flat (is_prop)
     for bad, hidden in [(b, ()) for b in ({"smoke", "light"}, {"north=-4"}, {"flat"}, {"height=1.5"}, {"norht=3"})] + [
             ({"north=2"}, {"foot"}), ({"smoke"}, {"Glow", "round"}), ({"light"}, {"hollow"}), ({"smoke"}, {"Gloss"})]:
         try:

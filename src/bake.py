@@ -27,7 +27,7 @@ For each sheet (an .aseprite, or a .png whose file is its one canvas) it writes,
 one canvas per frame side by side, top row first, the same layout as Faces~. A grouped sheet (a fire's logs, flame and
 smoke, a character's body and arms) gets one set per part (its top-level groups); a part tagged `light` gets its emission only. Depth: prop texels are
 round((north + NORTH_ZERO) / NORTH_MAX * 255) with A = SOLID or FLAT, TRANSLUCENT
-over a part whose group says `smoke`, and G = HOLLOW under the hidden `hollow` layer. A floor
+over a part whose group says `smoke` and over a marked texture (Unit.see_through), and G = HOLLOW under the hidden `hollow` layer. A floor
 sheet (its hidden `plan` layer, top_down.plan_map) is top-down and gets no depth map: a height map
 instead (plan_height, from its hidden `Height` layer); its
 normal is its height's form alone (top_down.plan_map: shape from height, colour from paint). A character is
@@ -36,7 +36,7 @@ stand; one without it fails, a PNG uses its bottom row).
 
 A texture sheet (config.kind: an effect shape a material draws by exact UVs) also gets <sheet>.png beside it, its
 visible paint with every frame side by side (texture()), the layout of its maps; its stamp's `texture` is its frame
-count. Like a tile atlas's colour (colour()), that PNG is what the engine reads, and it is never edited by hand.
+count. One with a prop's mark on it (a cloud of dust: sheet_reader.is_prop) is solved as a prop is, and gets a depth map. Like a tile atlas's colour (colour()), that PNG is what the engine reads, and it is never edited by hand.
 
 What the settings' `export` asks for goes in Exports/ beside the sheet (export.py), its file names in the stamp's `exports`.
 
@@ -460,7 +460,7 @@ def bake_unit(u, ground):
     actor = not u.prop and not plan
     kind = config.kind(path)
     figure = actor and kind == "actor"                                  # an effect has no body
-    flat = kind in ("effect", "texture") or figure and config.standing(path) is None    # nor any depth, as a character the settings give none: its light is on its own line
+    flat = kind in ("effect", "texture") and not u.prop or figure and config.standing(path) is None    # nor any depth, as a character the settings give none: its light is on its own line
     lit = u.lit() if actor else nones
     surface = [f if g is None else np.where(g[..., None], 0, f) for f, g in zip(frames, lit)]
     norths, back, says = None, None, None                               # says: None, its Faces~ solve has the messages
@@ -486,11 +486,11 @@ def bake_unit(u, ground):
         pass
     elif back and not flat:
         hollow = u.painted(masks.HOLLOW)
-        depth = [prop_depth(fc, b, u.smoke, hw) for fc, b, hw in zip(faces, back, hollow)]
+        depth = [prop_depth(fc, b, u.see_through, hw) for fc, b, hw in zip(faces, back, hollow)]
         if any(b[..., 1].any() for b in back):                      # level slices: what casts is the body map
             shapes_ = [cast_shapes(u, i, fc, b) for i, (fc, b) in enumerate(zip(faces, back))]
             upright = [m.solved_as("body") for m in solved] if figure else [False] * len(frames)
-            body = [prop_depth(fc, b, u.smoke, hw, body=True, shaped=far, figure=up) for fc, b, hw, (_, far), up in zip(faces, back, hollow, shapes_, upright)]
+            body = [prop_depth(fc, b, u.see_through, hw, body=True, shaped=far, figure=up) for fc, b, hw, (_, far), up in zip(faces, back, hollow, shapes_, upright)]
             if any(meshes for meshes, _ in shapes_):
                 shape = {"canvas": [frames[0].shape[1], frames[0].shape[0] + u.below],
                          "frames": [shadow_mesh.to_json(meshes) for meshes, _ in shapes_]}

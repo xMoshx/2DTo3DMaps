@@ -114,6 +114,7 @@ Several tokens: separate with spaces (`light north=4`). Numbers above 0; `north=
 | bush | nothing, or a `foot` for its footprint |
 | loose stones | one `foot` colour per stone, its lowest rows only (as deep as the stone is drawn = a flat plate). A stick touching a stone: `log` on the stick, else they are one lump |
 | tumbleweed | `foot` + `hollow` |
+| ball of dust, a texture sheet | a narrow `foot` under it, on each frame that is still a ball; rags need none |
 | ribs from above; skull | `dome` + `hollow`; `bulk` + `foot` |
 | flyer from above | `top` over all of it, every frame. Not `plan`: that drops its shadow to the floor |
 
@@ -163,7 +164,7 @@ stands on the canvas's bottom row. On a prop, paint under it stops the bake; a c
 | Prop | all under `sheets` that are nothing else | marks where a lump is wrong | normal, depth, body, emission, lights |
 | Actor | under `actors` | `ground`; shape marks only where it is no upright body; `Depth` for parts off the body plane; `Glow` | the same, with no face map |
 | Effect | under `effects` | `Glow` | emission, a light a frame; no depth |
-| Texture | under `textures` | a frame per shape, not touching | its paint as `<sheet>.png` (never edit it) |
+| Texture | under `textures` | a frame per shape, not touching | its paint as `<sheet>.png` (never edit it), normal, emission. With a prop's shape or place mark on it (a cloud of dust: a narrow `foot`), a solid too: a depth map, see-through as `smoke` is, so it can cast |
 | Floor, decal | any, with a `plan` layer | `Height` where not flat | height, normal |
 | Tile atlas | any, with a `plan` layer that says `tile=` | the rules of `top_down.TILE_CORNERS` | its paint as `<sheet>.png`, height, normal, tones |
 
