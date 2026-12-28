@@ -33,7 +33,7 @@ layer's name with `_` (`_ideas`) to keep it as your own note.
 | `round` | a straight round thing that **stands** | each row's width is its diameter, so leave branches off it. It stands on the **middle** of what carries it |
 | `log` | a round thing that **lies** | round along its length, which is the way its paint is longest, at any angle. A `wall` on its end is the cut face. As long as it is wide (it points at you)? Paint that end, or the bake warns: it can't tell which way the log runs |
 | `trunk` | a tree's trunk | round, as deep as wide; keeps its width behind leaves drawn over it |
-| `crown` | leaves in clumps (an oak), a mushroom's cap | one mass, three quarters as deep as wide, round its trunk's axis. Seen from above it has the shape of its lowest edge, so the noon shadow follows the edge you draw under the leaves; a cap's flat edge gives an oval. A bump on the outline shapes only the leaves beside it |
+| `crown` | leaves in clumps (an oak), a mushroom's cap, a stone among touching ones | one mass, three quarters as deep as wide, round its trunk's axis. Seen from above it has the shape of its lowest edge, so the noon shadow follows the edge you draw under the leaves; a cap's flat edge gives an oval. A bump on the outline shapes only the leaves beside it |
 | `tiers` | leaves in rings, one over another (a pine) | the same mass with the same noon shadow, but lit in rings: every step in the outline runs all the way round |
 | `fronds` | long leaves with gaps (palm) | with `ribs`: each frond is lit on its own, and the shadow is a whole crown spread round the trunk. Without: each round, standing where you drew it |
 | `branches` | thin things that fork or bend | the stem as a `trunk`, each branch round where you drew it, gaps open. None is added at the front or the back |
@@ -113,6 +113,7 @@ Several tokens: separate with spaces (`light north=4`). Numbers above 0; `north=
 | cut rock | a `facet` colour per side, all of the stone covered (what you leave is round) + `top` for its lid, which may climb sideways + `foot` for its depth (deeper foot = thicker stone, blunter shadow) |
 | bush | nothing, or a `foot` for its footprint |
 | loose stones | one `foot` colour per stone, its lowest rows only (as deep as the stone is drawn = a flat plate). A stick touching a stone: `log` on the stick, else they are one lump |
+| stones that touch | a `crown` colour over each stone (a `foot` can't part paint that touches) + `stand` on one that stands well behind its neighbour |
 | tumbleweed | `foot` + `hollow` |
 | ball of dust, a texture sheet | a narrow `foot` under it, on each frame that is still a ball; rags need none |
 | ribs from above; skull | `dome` + `hollow`; `bulk` + `foot` |
@@ -122,7 +123,7 @@ Several tokens: separate with spaces (`light north=4`). Numbers above 0; `north=
 
 | Object | Marks |
 |---|---|
-| campfire | three groups: `body` unmarked · `fire` `light north=4` + `Glow` · `smoke` `smoke north=4` |
+| campfire | three groups: `body`: a `crown` colour per stone of its ring, `top` over the burnt wood · `fire` `light north=4` + `Glow` · `smoke` `smoke north=4`. Unmarked, the ring is one mound round the flame, and its front stones face away from their own fire |
 | torch, lamp | body as a pole + a group `light north=<its depth>` + `Glow` on the source only |
 | scattered loot, a dropped sword | `plan` + `Height`: 1 to 3 px on lit tops, 0 on the shaded front edge |
 | blood, a scorch | `plan` |
