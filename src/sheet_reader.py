@@ -60,7 +60,7 @@ SHAPING = frozenset(TAKES["prop"]) - frozenset(LIGHTS)     # a mark that says wh
 KNOWN = tuple(dict.fromkeys(n for names in TAKES.values() for n in names))
 # The User Data tokens a hidden layer takes, by (kind, layer); every other hidden layer takes none.
 LAYER_TOKENS = {("prop", "wall"): (THICK_KEY + "=",), ("actor", "wall"): (THICK_KEY + "=",), ("prop", masks.RIBS): tuple(k + "=" for k in shadow_mesh.PARAMS), ("tile atlas", "wall"): (user_data.HEIGHT_KEY + "=",),
-                ("tile atlas", PLAN): (TILE_KEY + "=", VARIETY_KEY + "="), ("actor", "Glow"): (user_data.LIGHT_FLAG,)}
+                ("tile atlas", PLAN): (TILE_KEY + "=", VARIETY_KEY + "="), ("actor", "Glow"): (user_data.LIGHT_FLAG,), ("actor", "Depth"): (user_data.HELD_FLAG,)}
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -84,6 +84,7 @@ class Unit:
     north: float = None
     light: bool = False
     glow_light: bool = False    # an actor's `Glow` layer says `light`: what it marks is a flame, no surface (lit())
+    held: bool = False          # an actor's `Depth` layer says `held`: what it moves is a thing in its hands (actors.half_depths())
     thick: float = 0.0
     tile: int = None
     variety: frozenset = frozenset()
@@ -240,7 +241,7 @@ def read(path, part=None):
                 aseprite.clips(aseprite.tags(path), len(paint)), path, part, keep, names, shapes, prop,
                 thick=thick or 0.0, tile=tile, variety=variety, wall_height=wall_height, below=below,
                 said={n: shadow_mesh.parameters(layer_tokens(path, part, n)) for n, _ in shadow_mesh.RECIPES.values() if n in data},
-                glow_light=user_data.LIGHT_FLAG in layer_tokens(path, part, "Glow"),
+                glow_light=user_data.LIGHT_FLAG in layer_tokens(path, part, "Glow"), held=user_data.HELD_FLAG in layer_tokens(path, part, "Depth"),
                 **declared(tokens, part, hidden))
 
 

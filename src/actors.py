@@ -49,17 +49,22 @@ def runs(row):
     return [(a, b) for a, b in zip(ends[:-1], ends[1:]) if not np.isnan(row[a])]
 
 
-def half_depths(north, height, ground):
+def half_depths(north, height, ground, held=None):
     """An actor canvas's half depth in px (H, W), 0 where nothing is drawn. north: painted_north(), NaN off the paint.
     Every stretch of a row that stands on one north is a level round about it: as deep as it is wide, never deeper than
-    thickness(its height above the ground row), so a staff or an arm beside the body is as thin as it is drawn. height:
-    the character's, px."""
+    thickness(its height above the ground row), so a staff or an arm beside the body is as thin as it is drawn. held (H, W)
+    bool: a thing in its hands, a round of its own whichever way it points: no deeper than it is tall either, so a spear drawn
+    across is a stick and not a plank. height: the character's, px."""
     half = np.zeros(north.shape, np.float32)
     for y, row in enumerate(north):
         deepest = 0.5 * thickness((ground - y - 0.5) / height) * height
         for a, b in runs(row):
             r = 0.5 * (b - a)
             half[y, a:b] = min(r, deepest) * np.sqrt(1 - ((np.arange(a, b) + 0.5 - a - r) / r) ** 2)
+    for x, column in enumerate(np.where(held, 0.0, np.nan).T if held is not None else ()):
+        for a, b in runs(column):
+            r = 0.5 * (b - a)
+            half[a:b, x] = np.minimum(half[a:b, x], r * np.sqrt(1 - ((np.arange(a, b) + 0.5 - a - r) / r) ** 2))
     return half
 
 
@@ -113,12 +118,12 @@ def figures(half, north):
     return body
 
 
-def solved(px, north, moved, height, ground, marks=None, data=None):
+def solved(px, north, moved, height, ground, marks=None, data=None, held=False):
     """A character's canvas, its light off -> (solve.fill()'s _Maps, over the whole canvas). north (H, W): where each pixel stands with no mark on it
-    (bake.painted_north()); moved (H, W): how much of that its Depth paint said, which moves marked things too; height: the character's, px; ground: the row its
-    feet stand on. What is drawn under that row (a foot stepping toward you, a body lying down) is the same figure, the ground out of its way."""
+    (bake.painted_north()); moved (H, W): how much of that its Depth paint said, which moves marked things too; height: the character's, px; held: that paint is
+    of a thing in its hands (`held` on the `Depth` layer: half_depths()); ground: the row its feet stand on. What is drawn under that row (a foot stepping toward you, a body lying down) is the same figure, the ground out of its way."""
     alpha = px[..., 3] > 0
-    half = half_depths(np.where(alpha, north, np.nan), height, ground)
+    half = half_depths(np.where(alpha, north, np.nan), height, ground, alpha & (moved != 0) if held else None)
     m = solve._Maps(alpha)
     m.casts()
     under = alpha & (np.arange(len(alpha)) >= ground)[:, None]
@@ -196,6 +201,12 @@ def demo():
     arm[:, 6:9] = -4
     apart = solved(body, at + arm, arm, 32.0, 32)
     assert np.allclose(apart.cast[0][:, 6:9], 0) and apart.cast[1][31, 7] == 1.5 and len(apart.things) == 3
+    # A spear held out across the body, 2 px thick, is a stick when the sheet says `held` and a slab when not; upright it is as thin either way.
+    spear, across, pole = none.copy(), body.copy(), none.copy()
+    spear[14:16], across[14:16], pole[:, 18] = -4, (50, 50, 50, 255), -4
+    deep = [solved(across, at + spear, spear, 32.0, 32, held=h).cast[1] for h in (False, True)]
+    assert deep[0][14:16].max() > 3 and deep[1][14:16].max() < 1 and np.array_equal(deep[0][16:], deep[1][16:], equal_nan=True), "a held stick is as deep as it is thick"
+    assert solved(body, at + pole, pole, 32.0, 32, held=True).cast[1][16, 18] == 0.5
     # Paint under the ground line is the same figure still: no hole, no wall where the ground would cut it.
     low = solved(body, at, none, 28.0, 28)
     assert np.allclose(low.cast[0][alpha], 4) and abs(low.north[30, 8] - low.north[24, 8]) < 0.5 and np.isfinite(low.world[alpha]).all()

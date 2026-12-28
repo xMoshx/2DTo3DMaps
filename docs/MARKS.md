@@ -65,6 +65,7 @@ unmarked paint under 12 px or closed in by marks, joins its neighbour.
 | `light` | on the `Glow` **layer**: what it marks is flame, not surface: it glows and casts nothing. Leave it off a glowing solid (crystal, watch) | actors |
 | `smoke` | group token: smoke or steam, see-through. All its puffs are one round column on one axis; `north=` says where it rises. No hidden layer but `Glow`, not with `light` | props |
 | `Depth` | `depth.gpl` swatches, for what bends off the body (a leg stepping back): in front (`-`), behind (`+`). Unpainted = the body plane. Any other colour stops the sheet | actors |
+| `held` | on the `Depth` **layer**: all it moves is a thing in the hands (a spear, a staff), as deep as it is thick whichever way it points. Without it a row is as deep as it is wide, and a spear drawn across is a slab that shades what is under it | actors |
 | `plan` | the sheet lies on the floor (its presence counts) | floors, decals, terrain |
 | `Height` | `height.gpl` swatches: px above or below the floor | `plan` sheets |
 | `tones` | water palette: one px per `top_down.TONE_SLOTS` name, first row of a water row's column-0 tile | tile atlases |

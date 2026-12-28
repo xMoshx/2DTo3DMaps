@@ -485,7 +485,7 @@ def bake_unit(u, ground):
         if ground is None:
             raise ValueError("a character needs a `ground` slice: its bottom edge is where the feet stand")
         tall = figure_height(path, aseprite.read_aseprite(path) if path.endswith(".aseprite") else frames, ground)    # every part's height is the character's
-        solved = [actors.solved(f, n, n - plane, tall, ground, m, {k: v[i] for k, v in u.data.items()})
+        solved = [actors.solved(f, n, n - plane, tall, ground, m, {k: v[i] for k, v in u.data.items()}, u.held)
                   for i, (f, n, m) in enumerate(zip(surface, norths, u.marks))]
         codes = [detail.encode(m.alpha, m.north, m.back, actors.picture(f, m), m.cast) for f, m in zip(surface, solved)]
         faces, back = [c[..., :4] for c in codes], [raycaster.back_strip(c[..., 4:]) for c in codes]
