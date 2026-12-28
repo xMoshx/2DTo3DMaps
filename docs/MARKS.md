@@ -175,6 +175,7 @@ Folders under `skip` are not baked.
 - **Where:** the largest touching blob. Mark the source; leave halos and spill unmarked.
 - **Depth:** the group's `north=`, else the part's own depth; an actor's `Depth` under the blob. A `light` part needs `north=`.
 - **Colour:** a `light` part's whole paint averaged; else the blob's most common colour.
+- **Steady:** a clip whose tag loops is one light, the mean of its frames, however its paint flickers. A clip that plays once (tag repeat 1) follows its paint: a blast, a seal that breaks. A character's sheet is one clip: one colour, and its size dims it. Want a flicker? Add it in the engine.
 - **Strength:** the blob's area, so a shrinking flame dims by itself. No `Glow` in a frame = light off.
 
 ### Bake and check

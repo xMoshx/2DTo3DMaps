@@ -58,6 +58,7 @@ import importlib
 import json
 import os
 import sys
+import types
 
 import numpy as np
 from PIL import Image
@@ -533,15 +534,16 @@ def bake_unit(u, ground):
             heights = [top_down.on_the_face(h, top, u.tile, u.variety, u.wall_height) for h, (top, _) in zip(heights, marks)]
         maps["_height"] = strip([plan_height(f, h, top | wall, sp) for f, h, (top, wall), sp in zip(frames, heights, marks, face_maps.plan_spread(u))])
     marks = [glowing(f, gl) for f, gl in zip(frames, glow or nones)]
-    return unit, maps, {LIGHTS: main_lights(u, marks, depth, ground, norths), SHAPE: shape}, says
+    loops = [range(lo, min(hi + 1, len(frames))) for lo, hi, on in (aseprite.tags(path) if path.endswith(".aseprite") else ()) if on]
+    return unit, maps, {LIGHTS: main_lights(u, marks, depth, ground, norths, figure, loops), SHAPE: shape}, says
 
 
-def main_lights(u, marks, depth, ground, actor_norths=None):
+def main_lights(u, marks, depth, ground, actor_norths=None, figure=False, loops=()):
     """A unit's sidecar of main lights (glow_light.py) round each frame's glow marks (glowing()), None when nothing
     glows. An actor's north: its painted Depth
     (actor_norths; unpainted is the body plane). A prop's: the
     part's north= token, else its depth; a glowing part with neither fails, a silent 0 would stand the light on the
-    ground line."""
+    ground line. figure: a character, loops: the frames of each looping clip (glow_light.steady())."""
     if not any(m is not None and m.any() for m in marks):
         return None
     frames, token = u.frames, u.north
@@ -555,9 +557,9 @@ def main_lights(u, marks, depth, ground, actor_norths=None):
         raise ValueError(f"part {u.part} glows but has no north: give its group `north=<px>` (where its light stands)")
     h, w = frames[0].shape[:2]
     ground = h if ground is None else ground
-    return {"canvas": [w, h + u.below], "ground": ground,
-            "frames": [glow_light.main_light(f, m if m is not None else np.zeros((h, w), bool), n, ground, u.light)
-                       for f, m, n in zip(frames, marks, norths)]}
+    marks = [m if m is not None else np.zeros((h, w), bool) for m in marks]
+    lights = [glow_light.main_light(f, m, n, ground, u.light) for f, m, n in zip(frames, marks, norths)]
+    return {"canvas": [w, h + u.below], "ground": ground, "frames": glow_light.steady(lights, frames, marks, loops, figure)}
 
 
 def bake_sheet(path):
@@ -751,6 +753,11 @@ def run(roots=(), force=False, audit=0, verbose=False):
 
 def demo():
     """Self-checks of the step-4 rules, worked by hand."""
+    # A lamp that is red, then blue: a character's light keeps one colour, a still's is as painted.
+    red, blue = (np.full((1, 2, 4), (*c, 255), np.uint8) for c in ((200, 0, 0), (0, 0, 200)))
+    u, on = types.SimpleNamespace(frames=[red, blue, red], north=None, light=False, below=0, part=None), [np.ones((1, 2), bool)] * 3
+    colours = lambda figure: [f["color"] for f in main_lights(u, on, None, 1, [np.zeros((1, 2))] * 3, figure)["frames"]]
+    assert colours(True) == [[200, 0, 0]] * 3 and colours(False) == [[200, 0, 0], [0, 0, 200], [200, 0, 0]]
     # A top-down frame's height map: the terrain's encoding where drawn, the ground off the paint.
     sheet = np.zeros((4, 4, 4), np.uint8)
     sheet[1:3, 1:3] = (90, 60, 40, 255)

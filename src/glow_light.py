@@ -7,7 +7,8 @@ north (as a pixel stands, shader.caster_point()). It is an ellipsoid round the b
 blob pixel stands at its 3D point (x, north, up) and the light fills the ellipsoid those points fill, so a standing
 flame lights up its height, a strip lying on the ground lights along it and a lone pixel is a pixel-sized ball. The
 shader cuts it at the ground, counts the radius from its surface and shades from its centre. Its colour: a `light` part's whole paint averaged in linear (the part is all
-light; its Glow marks only the hottest spot), else the blob's most common paint colour (sRGB).
+light; its Glow marks only the hottest spot), else the blob's most common paint colour (sRGB). Both, and the size, are one for a clip that
+burns on (steady()).
 
     <sheet>[.<part>]_lights.json    {"canvas": [w, h], "ground": row, "frames": [{"x", "y", "north", "area", "color", "axes"}]}
 
@@ -38,6 +39,37 @@ def mean_colour(rgb):
     c = rgb.astype(np.float64) / 255
     lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).mean(0)
     return [int(round(v)) for v in np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055) * 255]
+
+
+def commonest(colours):
+    """(N, 3) colours -> the one most of them are (the first in order among equals), as ints."""
+    each, counts = np.unique(colours, axis=0, return_counts=True)
+    return [int(c) for c in each[np.argmax(counts)]]
+
+
+def clip_colour(paints, glows):
+    """The one colour of a character's light in a clip: the commonest over the main blobs of all its frames. Taken frame by frame it flips
+    where two colours are close to even, or where a spark is drawn over the lamp, and the light flashes with it."""
+    lamps = [paint[blob][:, :3] for paint, blob in zip(paints, map(main_blob, glows)) if blob is not None]
+    return commonest(np.concatenate(lamps)) if lamps else NONE["color"]
+
+
+def steady(lights, paints, glows, loops=(), figure=False):
+    """The one rule for every light: it is as steady as what burns. A clip that loops burns on, so it is one light: the mean colour and size of
+    its frames. A clip that plays once (a blast, a seal that breaks) is an event and follows its paint. A character's sheet is one clip and
+    its lamp one colour, but its size stays each frame's: it goes out as he dies. A flicker that is wanted is the engine's to add.
+    loops: the frames of each clip that loops, though another clip runs through them too. -> lights, changed where the rule holds."""
+    out = list(lights)
+    if figure:
+        colour = clip_colour(paints, glows)
+        return [light | {"color": colour} if light["area"] else light for light in lights]
+    for frames in loops:
+        lit = [i for i in frames if lights[i]["area"]]
+        if lit:
+            one = {"color": mean_colour(np.array([lights[i]["color"] for i in lit], np.uint8)), "area": int(round(np.mean([lights[i]["area"] for i in lit])))}
+            for i in lit:
+                out[i] = lights[i] | one
+    return out
 
 
 def ellipsoid_axes(points):
@@ -71,8 +103,7 @@ def main_light(paint, glow, north, ground, light=False):
     if light:
         colour = mean_colour(paint[paint[..., 3] > 0][:, :3])
     else:
-        colours, counts = np.unique(paint[blob][:, :3], axis=0, return_counts=True)
-        colour = [int(c) for c in colours[np.argmax(counts)]]
+        colour = commonest(paint[blob][:, :3])
     return {"x": round(float(xs.mean()) + 0.5, 3), "y": round(float(ys.mean()) + 0.5, 3), "north": round(at, 3),
             "area": int(blob.sum()), "color": colour, "axes": [round(float(v), 3) for v in axes.ravel()]}
 
@@ -95,6 +126,21 @@ def demo():
     paint[0, 1] = (194, 58, 28, 255)                    # unglowing flame paint: a light part's colour counts it
     assert main_light(paint, glow, 2, 4, light=True)["color"] == mean_colour(paint[paint[..., 3] > 0][:, :3])
     assert mean_colour(np.array([[255, 0, 0], [0, 0, 0]], np.uint8)) == [188, 0, 0]   # linear mean, not 128
+    lamp = np.zeros((1, 3, 4), np.uint8)
+    lamp[0] = (50, 180, 210, 255)
+    spark = lamp.copy()
+    spark[0, :2] = (255, 255, 255, 255)                 # a spark over most of the lamp in one frame of three: the lamp keeps its colour
+    on = np.ones((1, 3), bool)
+    assert main_light(spark, on, 0, 1)["color"] == [255, 255, 255]
+    assert clip_colour([lamp, spark, lamp], [on, on, ~on]) == [50, 180, 210] and clip_colour([lamp], [~on]) == [0, 0, 0]
+    # One rule: a loop is one light of one size, what plays once is as painted, a character has one colour whatever its size does.
+    dim = [on, np.array([[True, False, False]]), on]
+    three = [main_light(p, g, 0, 1) for p, g in zip((lamp, spark, lamp), dim)]
+    told = lambda **k: [(f["color"][0], f["area"]) for f in steady(three, [lamp, spark, lamp], dim, **k)]
+    mean = mean_colour(np.array([lamp[0, 0, :3], spark[0, 0, :3]]))[0]
+    assert told() == [(50, 3), (255, 1), (50, 3)] and told(loops=[range(2)]) == [(mean, 2), (mean, 2), (50, 3)]
+    assert told(figure=True) == [(50, 3), (50, 1), (50, 3)]
+    assert steady([dict(NONE)] * 2, [lamp] * 2, [~on] * 2, [range(2)]) == [NONE] * 2
     two = np.zeros((1, 5), bool)
     two[0, 0] = two[0, 4] = True                        # equal blobs: the first in scan order
     assert main_light(np.zeros((1, 5, 4), np.uint8), two, 1, 1)["x"] == 0.5
