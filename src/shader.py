@@ -45,6 +45,7 @@ class Look:
     slab_pad: float = 0.5 / bake.PPU                   # how far past its solid a texel still blocks
     height_eps: float = 0.001                          # this much higher than a point shades it
     light_radius_deg: float = 1.5                      # the sun's half width: how fast a shadow softens
+    search_taps: int = 32                              # samples looking for what casts there ...
     soft_taps: int = 24                                # samples of a soft edge, each this many radians on from the last
     golden_angle: float = 2.39996323
     ao_strength: float = 0.5                           # how dark the ground is where a thing touches it, and how far round
@@ -495,18 +496,22 @@ def visibility(m, L, p, solid_only=False):
     out = np.ones(len(p))
     s = p[:, :2] - L[:2] * (p[:, 2:3] / L[2])
     k = np.tan(np.radians(LOOK.light_radius_deg)) * np.linalg.norm(L[:2]) / L[2]
-    search = np.maximum(1.5 * texel, k * (m.tallest - p[:, 2]))
+    search = np.maximum(1.5 * texel, k * (m.tallest - p[:, 2]))                                    # the widest soft edge there can be
     todo = np.nonzero((m.tallest > ref) & (m.away(s) <= search + 2 * texel))[0]                     # the rest has no caster in reach
     s, ref, z, search = s[todo], ref[todo], p[todo, 2], search[todo]
-    total, found = np.zeros(len(s)), np.zeros(len(s))
-    for i in range(25):
-        a, ring = ((i - 1) % 8) * (np.pi / 4), (i - 1) // 8
-        dist = np.zeros(len(s)) if i == 0 else np.maximum(1.5 * texel, search * (1 if ring == 0 else (0.5 if ring == 1 else 0.2)))
-        h = top(m, s + np.stack([np.cos(a) * dist, np.sin(a) * dist], -1), solid_only)
-        total += np.where(h > ref, h, 0)
-        found += h > ref
-    out[todo[found == 25]] = 0
-    edge = (found > 0) & (found < 25)
+    total, found, blocked = np.zeros(len(s)), np.zeros(len(s)), np.zeros(len(s), int)
+    off, finer = search, (0.5 * texel / search) ** (1 / (LOOK.search_taps - 1))                      # down to half a texel, as many samples on every scale
+    for i in range(LOOK.search_taps):
+        a = i * LOOK.golden_angle
+        h = top(m, s + np.stack([np.cos(a) * off, np.sin(a) * off], -1), solid_only)
+        within = off / np.maximum(k * (h - z), 1.5 * texel)                                        # a caster counts only inside its own soft edge ...
+        share = np.where((h > ref) & (within <= 1), within ** 2, 0)                                # ... by the part of it this sample stands for
+        total += h * share
+        found += share
+        blocked += h > ref
+        off = off * finer
+    out[todo[blocked == LOOK.search_taps]] = 0
+    edge = (found > 0) & (blocked < LOOK.search_taps)
     s, ref, z, total, found = s[edge], ref[edge], z[edge], total[edge], found[edge]
     radius = np.maximum(0.5 * texel, k * (total / found - z))
     lit = np.zeros(len(s))

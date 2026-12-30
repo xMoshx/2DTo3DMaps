@@ -15,6 +15,7 @@ that breaks one is not baked and keeps its old maps:
     a plan's wall marks               need the `wall` layer's height=<px> and a tile atlas; so does a `tones` layer
     tile=                             whole px
     a `foot` layer                    with north= (a foot places the depth)
+    a prop's `Glow` layer             `light` without north=, or north= without `light`; `light` in a group that is light or smoke itself
     an actor's `Depth` colour         not in depth.gpl; north= on its group
 A hidden layer whose name starts with NOTE is the artist's note: never read. A shape mark counts only on the paint
 (_marks crops it); a mark colour with no paint under it at all is kept as "lost", for check_marks to warn about.
@@ -60,7 +61,7 @@ SHAPING = frozenset(TAKES["prop"]) - frozenset(LIGHTS)     # a mark that says wh
 KNOWN = tuple(dict.fromkeys(n for names in TAKES.values() for n in names))
 # The User Data tokens a hidden layer takes, by (kind, layer); every other hidden layer takes none.
 LAYER_TOKENS = {("prop", "wall"): (THICK_KEY + "=",), ("actor", "wall"): (THICK_KEY + "=",), ("prop", masks.RIBS): tuple(k + "=" for k in shadow_mesh.PARAMS), ("tile atlas", "wall"): (user_data.HEIGHT_KEY + "=",),
-                ("tile atlas", PLAN): (TILE_KEY + "=", VARIETY_KEY + "="), ("actor", "Glow"): (user_data.LIGHT_FLAG,), ("actor", "Depth"): (user_data.HELD_FLAG,)}
+                ("tile atlas", PLAN): (TILE_KEY + "=", VARIETY_KEY + "="), ("actor", "Glow"): (user_data.LIGHT_FLAG,), ("prop", "Glow"): (user_data.LIGHT_FLAG, user_data.NORTH_KEY + "="), ("actor", "Depth"): (user_data.HELD_FLAG,)}
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -83,7 +84,8 @@ class Unit:
     smoke: bool = False
     north: float = None
     light: bool = False
-    glow_light: bool = False    # an actor's `Glow` layer says `light`: what it marks is a flame, no surface (lit())
+    glow_light: bool = False    # its `Glow` layer says `light`: what it marks is a flame, no surface (lit())
+    glow_north: float = None    # ... and on a prop `north=<px>`: where that flame's light stands, as no solid of its own says it
     held: bool = False          # an actor's `Depth` layer says `held`: what it moves is a thing in its hands (actors.half_depths())
     thick: float = 0.0
     tile: int = None
@@ -107,10 +109,17 @@ class Unit:
         return [f[..., 3] > 0 for f in self.data[name]] if name in self.data else [None] * len(self.frames)
 
     def lit(self):
-        """An actor's light per frame, bool masks: its semi-transparent paint (actors.light), and under a `Glow` layer that
-        says `light` all it marks. Emission only, never a surface: no shape, normal or depth, and it casts nothing."""
+        """Its light per frame, bool masks: under a `Glow` layer that says `light` all it marks, and an actor's semi-transparent
+        paint (actors.light). Emission only, never a surface: no shape, normal or depth, and it casts nothing. None per frame:
+        no actor, and no layer that says so."""
+        if self.prop and not self.glow_light or self.plan:
+            return [None] * len(self.frames)
         glow = self.painted("Glow") if self.glow_light else [False] * len(self.frames)
-        return [actors.light(f) | (g & (f[..., 3] > 0)) for f, g in zip(self.frames, glow)]
+        return [(False if self.prop else actors.light(f)) | (g & (f[..., 3] > 0)) for f, g in zip(self.frames, glow)]
+
+    def surface(self):
+        """Its paint per frame without its light (lit()): what has a form."""
+        return [f if g is None else np.where(g[..., None], 0, f) for f, g in zip(self.frames, self.lit())]
 
     @classmethod
     def of(cls, frames, marks=None, tokens=frozenset(), clips=None, data=None):
@@ -237,11 +246,18 @@ def read(path, part=None):
     tokens = group_tokens(path).get(part, set()) if part else set()
     if kind == "actor" and user_data.north_of(tokens) is not None:
         raise ValueError(f"part {part}: nobody reads `north=` on a character. Paint its `Depth` layer; the engine places a held part")
+    glow = layer_tokens(path, part, "Glow")
+    glow_light, glow_north = user_data.LIGHT_FLAG in glow, user_data.north_of(glow)
+    if kind == "prop" and glow and (not glow_light or glow_north is None):
+        raise ValueError(f"User Data `{' '.join(sorted(glow))}` on the `Glow` layer: a flame drawn on a prop takes both, `light north=<px>` "
+                         f"(north: how far behind the ground line it stands)")
+    if glow_light and tokens & {user_data.LIGHT_FLAG, user_data.SMOKE_FLAG}:
+        raise ValueError(f"part {part}: its group says what all of it is, so its `Glow` layer takes no `light`")
     return Unit(frames, [None] * len(frames) if on_floor else _marks(frames, shapes, data.get(STAND), thick), data,
                 aseprite.clips(aseprite.tags(path), len(paint)), path, part, keep, names, shapes, prop,
                 thick=thick or 0.0, tile=tile, variety=variety, wall_height=wall_height, below=below,
                 said={n: shadow_mesh.parameters(layer_tokens(path, part, n)) for n, _ in shadow_mesh.RECIPES.values() if n in data},
-                glow_light=user_data.LIGHT_FLAG in layer_tokens(path, part, "Glow"), held=user_data.HELD_FLAG in layer_tokens(path, part, "Depth"),
+                glow_light=glow_light, glow_north=glow_north, held=user_data.HELD_FLAG in layer_tokens(path, part, "Depth"),
                 **declared(tokens, part, hidden))
 
 
@@ -356,14 +372,18 @@ def demo():
             pass
     u = Unit.of([np.zeros((2, 2, 4), np.uint8)] * 3, tokens={"smoke"})
     assert u.smoke and u.marks == [None] * 3 and u.keep == [0, 1, 2] and not u.plan and u.data == {}
-    # Light: a translucent pixel always, `Glow` on opaque paint only when the layer says `light`, off the paint never.
+    # Light: an actor's translucent pixel always, `Glow` on opaque paint only when the layer says `light`, off the paint never.
     flame = np.zeros((1, 4, 4), np.uint8)
     flame[0, :3, 3] = 255, 120, 255
     marked = np.zeros((1, 4, 4), np.uint8)
     marked[0, 2:, 3] = 255
-    crystal = Unit.of([flame], data={"Glow": [marked]})
+    crystal = dataclasses.replace(Unit.of([flame], data={"Glow": [marked]}), prop=False)
     assert crystal.lit()[0].tolist() == [[False, True, False, False]]
     assert dataclasses.replace(crystal, glow_light=True).lit()[0].tolist() == [[False, True, True, False]]
+    candle = dataclasses.replace(crystal, prop=True)                    # a prop: what its layer marks, or none of it
+    assert candle.lit() == [None] and candle.surface()[0] is flame
+    candle = dataclasses.replace(candle, glow_light=True)
+    assert candle.lit()[0].tolist() == [[False, False, True, False]] and candle.surface()[0][0, :, 3].tolist() == [255, 120, 0, 0]
     assert masks.colour_ids(np.array([[[1, 2, 3, 255], [9, 9, 9, 0]]], np.uint8)).tolist() == [[(1 << 16 | 2 << 8 | 3) + 1, 0]]
     # A mark counts on the paint only; a colour wholly off it is lost (red half on, blue all off).
     paint = np.zeros((1, 4, 4), np.uint8)

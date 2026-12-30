@@ -62,7 +62,7 @@ unmarked paint under 12 px or closed in by marks, joins its neighbour.
 | `Glow` | over glowing pixels. The biggest blob per frame is that frame's light | all |
 | `Gloss` | catches a glint: a channel of its own, for a shader that wants it | all |
 | `light` | group token: the part is only light, no surface: all its paint glows. No hidden layer but `Glow`, which says where its light stands | props |
-| `light` | on the `Glow` **layer**: what it marks is flame, not surface: it glows and casts nothing. Leave it off a glowing solid (crystal, watch) | actors |
+| `light` | on the `Glow` **layer**: what it marks is flame, not surface: it glows and casts nothing. Leave it off a glowing solid (crystal, watch). A prop writes `light north=<px>`, where that flame stands | actors, props |
 | `smoke` | group token: smoke or steam, see-through. All its puffs are one round column on one axis; `north=` says where it rises. No hidden layer but `Glow`, not with `light` | props |
 | `Depth` | `depth.gpl` swatches, for what bends off the body (a leg stepping back): in front (`-`), behind (`+`). Unpainted = the body plane. Any other colour stops the sheet | actors |
 | `held` | on the `Depth` **layer**: all it moves is a thing in the hands (a spear, a staff), as deep as it is thick whichever way it points. Without it a row is as deep as it is wide, and a spear drawn across is a slab that shades what is under it | actors |
@@ -126,6 +126,8 @@ Several tokens: separate with spaces (`light north=4`). Numbers above 0; `north=
 |---|---|
 | campfire | three groups: `body`: a `crown` colour per stone of its ring, `top` over the burnt wood · `fire` `light north=4` + `Glow` · `smoke` `smoke north=4`. Unmarked, the ring is one mound round the flame, and its front stones face away from their own fire |
 | torch, lamp | body as a pole + a group `light north=<its depth>` + `Glow` on the source only |
+| candle, its flame drawn on the same layer | `round` + `top` on the wax · `Glow` over every flame, its User Data `light north=<the wax's middle>`. Without it the flame is a solid, and the light stands inside it: a dark pool round the foot |
+| ball in a cage of rings | `round` on the ball's own paint only, `hollow` on every ring, those drawn over the ball too: marked `round` they stand at the ball, in the cage's shadow |
 | scattered loot, a dropped sword | `plan` + `Height`: 1 to 3 px on lit tops, 0 on the shaded front edge |
 | blood, a scorch | `plan` |
 | terrain tiles | `plan` with `tile=` + `wall` with `height=` + `top` (+ `tones` for water, `Spread` for what grows over a tile). Grass or a drift over a wall's foot: no mark, it leans on the wall |
@@ -175,7 +177,7 @@ Folders under `skip` are not baked.
 ### Light from `Glow`
 
 - **Where:** the largest touching blob. Mark the source; leave halos and spill unmarked.
-- **Depth:** the group's `north=`, else the part's own depth; an actor's `Depth` under the blob. A `light` part needs `north=`.
+- **Depth:** the group's `north=`, else the part's own depth; an actor's `Depth` under the blob. A `light` part needs `north=`, and so does a prop's `Glow` layer that says `light`.
 - **Colour:** a `light` part's whole paint averaged; else the blob's most common colour.
 - **Steady:** a clip whose tag loops is one light, the mean of its frames, however its paint flickers. A clip that plays once (tag repeat 1) follows its paint: a blast, a seal that breaks. A character's sheet is one clip: one colour, and its size dims it. Want a flicker? Add it in the engine.
 - **Strength:** the blob's area, so a shrinking flame dims by itself. No `Glow` in a frame = light off.

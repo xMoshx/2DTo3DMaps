@@ -177,7 +177,7 @@ def main(roots):
         with contextlib.redirect_stdout(io.StringIO()):
             units = [u for part in sheet_reader.baked_parts(path) if (u := sheet_reader.read(path, part)) is not None and not (u.plan or u.light or u.smoke)]
         for u in units:
-            for i, frame in enumerate(u.frames):
+            for i, frame in enumerate(u.surface()):
                 m = solve.fill(frame[..., 3] > 0, u.marks[i], data={k: layer[i] for k, layer in (u.data or {}).items()})
                 found, off = shadow_difference(m), formula_paint(m)
                 total += found

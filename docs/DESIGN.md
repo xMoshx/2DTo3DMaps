@@ -30,7 +30,8 @@ read through Aseprite's command line (`ASEPRITE` overrides the install paths in 
   until its lowest row's frontmost pixel stands at that north, so its shadow starts where it rises from, and its main
   light stands there; rows above may widen south of it; 0 is the ground line).
   An actor's group takes none (it fails the sheet): its `Depth` paint says what stands off the body plane. An actor's `Glow`
-  layer takes one, `light`: what it marks is a flame, not a surface (without it a glowing crystal stays solid).
+  layer takes one, `light`: what it marks is a flame, not a surface (without it a glowing crystal stays solid). A prop's takes the
+  same with `north=<px>`, both or neither: the flame is left out of the solve (`Unit.surface`), so no solid says where its light stands.
   Each key once: a key given twice fails the sheet.
 - **Nothing unread** (`sheet_reader.read`): a hidden layer that the sheet's kind does not
   take (`sheet_reader.TAKES`: prop, floor, tile atlas, actor, effect), a token nobody reads (on a group, or on a hidden layer
@@ -148,8 +149,8 @@ read through Aseprite's command line (`ASEPRITE` overrides the install paths in 
    would ship stale maps silently: `--audit N` rebakes N fresh sheets and reports any that change.
 5. **Check** (`check_maps.py`): every written map against the paint, every pixel: layout (one canvas per frame),
    outline (the face map has a pixel exactly where the paint has one), reach (depth only within `SPREAD` of the
-   paint), kind (the depth marker the part's data says), light (an actor's, `Unit.lit()`: its
-   semi-transparent paint, and what a `Glow` layer that says `light` marks; it glows in the emission, has no surface and
+   paint), kind (the depth marker the part's data says), light (`Unit.lit()`: what a `Glow` layer
+   that says `light` marks, and an actor's semi-transparent paint; it glows in the emission, has no surface and
    casts nothing), body (the solid its back strip holds, on every part of the sheet), and an exported `<name>.png` against
    the paint. The bake fails a sheet that breaks one; `python 2DTo3DMaps check [folders]` reports without baking.
 

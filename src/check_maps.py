@@ -5,9 +5,9 @@
 
 bake.py runs it on every sheet it bakes; a failure leaves the sheet unstamped. The rules, per part and frame:
     layout   every Faces~ and Maps~ strip is one canvas per frame, each the sheet's size
-    outline  the face map has a pixel exactly where the paint has one (an actor's: its body, the paint but its light)
-    reach    depth (R, G or B) only on the paint (an actor's: its body) or within bake.SPREAD texels of it
-    light    an actor's light pixels (sheet_reader.Unit.lit) glow in the emission's R, have a flat normal and no depth, and cast nothing
+    outline  the face map has a pixel exactly where the paint has one, its light left out
+    reach    depth (R, G or B) only on the paint but its light, or within bake.SPREAD texels of it
+    light    the light pixels (sheet_reader.Unit.lit) glow in the emission's R, have a flat normal and no depth, and cast nothing
     kind     on the paint: an actor's depth is SOLID; a translucent part's TRANSLUCENT; else SOLID or FLAT; green is HOLLOW
              exactly under the `hollow` layer, else 0
     body     a body map on every part of a sheet where one part's back strip holds level slices (solve()'s cast): it is
@@ -54,13 +54,12 @@ def spot_text(mask):
 
 
 def check_frame(paint, faces, depth, lit=None, translucent=False, normal=None,
-                emission=None, hollow=None, body=None):
+                emission=None, hollow=None, body=None, actor=False):
     """One canvas -> its failures. paint, faces, depth, normal, emission, body: (H, W, 4) arrays (None when the part has
-    none); lit: an actor's light, a bool mask (None: no actor); hollow: a bool mask or None."""
+    none); lit: its light (sheet_reader.Unit.lit()), a bool mask or None; actor: it is one; hollow: a bool mask or None."""
     out = []
     painted = paint[..., 3] > 0
-    actor = lit is not None
-    if actor:
+    if lit is not None:
         painted &= ~lit
         dark = lit if emission is None else lit & (emission[..., 0] != 255)
         if dark.any():
@@ -166,18 +165,18 @@ def check_sheet(path):
             if "depth" in strips and any(not np.array_equal(b, d) for b, d in zip(strips["body"], strips["depth"])):
                 out.append(f"{unit}: body: a part beside a solid has its depth map as its body map (stale: rebake)")
         for i, (b, d, bk) in enumerate(zip(strips.get("body", []) if solid_ else [], strips.get("depth", []), strips.get("back", []))):
-            on = frames[i][..., 3] > 0
+            on = u.surface()[i][..., 3] > 0
             shaped = np.where(b[..., 1] == bake.SHAPED, b[..., 2], 0)
             if (b[on] != bake.prop_depth(strips["faces"][i], bk, translucent, hollow[i], body=True, shaped=shaped)[on]).any():
                 out.append(f"{unit} f{i}: body: not what its back strip holds (stale: rebake)")
             if (b[on & (bk[..., 1] == 0)] != d[on & (bk[..., 1] == 0)]).any():
                 out.append(f"{unit} f{i}: body: paint with no slice is not its depth texel")
         out += [f"{unit} {msg}" for msg in check_shapes(u, os.path.join(bake.maps_dir(path), unit + bake.SHAPE), strips)]
-        lit = u.lit() if actor else [None] * n
+        lit = u.lit()
         for i in range(n):
             get = lambda name: strips.get(name, [None] * n)[i]
             for msg in check_frame(frames[i], get("faces"), get("depth"), lit[i], translucent,
-                                   get("normal"), get("emission"), hollow[i], get("body")):
+                                   get("normal"), get("emission"), hollow[i], get("body"), actor):
                 out.append(f"{unit} f{i}: {msg}")
     any_solid = any(solid_ for _, _, solid_ in bodies)                       # the caster reads one map for the sheet
     for unit, has, solid_ in bodies:

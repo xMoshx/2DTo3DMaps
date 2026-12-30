@@ -215,7 +215,7 @@ def prop_depth(faces, back, translucent=False, hollow=None, body=False, shaped=N
 
 
 def clear_glow(depth, body, lit):
-    """A character's light (sheet_reader.Unit.lit()) casts and blocks nothing, in place: no depth, and in the body map (None: it has none) an empty slice.
+    """A sheet's light (sheet_reader.Unit.lit()) casts and blocks nothing, in place: no depth, and in the body map (None: it has none) an empty slice.
     After the spread, which stood it where the body beside it is."""
     depth[lit] = 0
     if body is not None:
@@ -475,8 +475,7 @@ def bake_unit(u, ground):
     kind = config.kind(path)
     figure = actor and kind == "actor"                                  # an effect has no body
     flat = kind in ("effect", "texture") and not u.prop or figure and config.standing(path) is None    # nor any depth, as a character the settings give none: its light is on its own line
-    lit = u.lit() if actor else nones
-    surface = [f if g is None else np.where(g[..., None], 0, f) for f, g in zip(frames, lit)]
+    lit, surface = u.lit(), u.surface()
     norths, back, says = None, None, None                               # says: None, its Faces~ solve has the messages
     if actor:
         plane, palette = 0 if flat else body_plane(path), actors.depth_palette()
@@ -542,11 +541,11 @@ def main_lights(u, marks, depth, ground, actor_norths=None, figure=False, loops=
     """A unit's sidecar of main lights (glow_light.py) round each frame's glow marks (glowing()), None when nothing
     glows. An actor's north: its painted Depth
     (actor_norths; unpainted is the body plane). A prop's: the
-    part's north= token, else its depth; a glowing part with neither fails, a silent 0 would stand the light on the
+    north= of its `Glow` layer, else of the part, else its depth; a glowing part with neither fails, a silent 0 would stand the light on the
     ground line. figure: a character, loops: the frames of each looping clip (glow_light.steady())."""
     if not any(m is not None and m.any() for m in marks):
         return None
-    frames, token = u.frames, u.north
+    frames, token = u.frames, u.north if u.glow_north is None else u.glow_north
     if actor_norths is not None:
         norths = actor_norths
     elif token is not None:
@@ -755,7 +754,7 @@ def demo():
     """Self-checks of the step-4 rules, worked by hand."""
     # A lamp that is red, then blue: a character's light keeps one colour, a still's is as painted.
     red, blue = (np.full((1, 2, 4), (*c, 255), np.uint8) for c in ((200, 0, 0), (0, 0, 200)))
-    u, on = types.SimpleNamespace(frames=[red, blue, red], north=None, light=False, below=0, part=None), [np.ones((1, 2), bool)] * 3
+    u, on = types.SimpleNamespace(frames=[red, blue, red], north=None, glow_north=None, light=False, below=0, part=None), [np.ones((1, 2), bool)] * 3
     colours = lambda figure: [f["color"] for f in main_lights(u, on, None, 1, [np.zeros((1, 2))] * 3, figure)["frames"]]
     assert colours(True) == [[200, 0, 0]] * 3 and colours(False) == [[200, 0, 0], [0, 0, 200], [200, 0, 0]]
     # A top-down frame's height map: the terrain's encoding where drawn, the ground off the paint.

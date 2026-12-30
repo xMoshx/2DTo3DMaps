@@ -230,7 +230,7 @@ def from_the_side(u, i, solved, encoded):
     bake builds the meshes that cast with it."""
     import bake
     import check_solids
-    frame, (north, back, *_, cast) = u.frames[i], solved
+    frame, (north, back, *_, cast) = u.surface()[i], solved
     alpha, meshes = frame[..., 3] > 0, []
     if encoded.shape[-1] > 5:
         strip_ = np.dstack([encoded[..., 4:7], np.full(alpha.shape, raycaster.SOLID, np.uint8)])
@@ -297,7 +297,7 @@ def run(path, part, write, snap, check=False):
     name, base, u = sheet_reader.name_of(path, part), sheet_reader.face_map(path, part), sheet_reader.read(path, part)
     if u.plan:
         return run_plan(name, base, u, write)
-    paint, marks, names = u.frames, u.marks, u.layers
+    paint, marks, names = u.surface(), u.marks, u.layers                         # a flame on it has no form (Unit.lit())
     print(f"{name}: {len(paint)} frames, {paint[0].shape[1]}x{paint[0].shape[0]} px")
     import shading_score
     alphas = [f[..., 3] > 0 for f in paint]

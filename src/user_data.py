@@ -5,7 +5,8 @@ HEIGHT_KEY is a tile atlas's `wall` layer token (sheet_reader.read), not a group
 """
 
 LIGHT_FLAG = "light"   # a part's group User Data token: the part is light, not a surface, so it gets no face map;
-                       # on an actor's `Glow` layer (sheet_reader.LAYER_TOKENS): what it marks is, the rest of the sheet is a surface
+                       # on a `Glow` layer (sheet_reader.LAYER_TOKENS): what it marks is, the rest of the sheet is a surface;
+                       # a prop's takes north=<px> with it, where that light stands
 HELD_FLAG = "held"     # an actor's `Depth` layer (sheet_reader.LAYER_TOKENS): what it moves is a thing in its hands, as deep as it is thick (actors.half_depths())
 SMOKE_FLAG = "smoke"   # ... the part is a column of smoke you see through: shaded, no self shadow, casts as a solid
 NORTH_KEY = "north"                # ... north=<px>: the part has no foot (smoke over a fire): it rises from that north (stand_at())
