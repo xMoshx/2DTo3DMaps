@@ -270,7 +270,7 @@ SIDES = "front", "back", "west", "east", "under", "over"     # a cell's six
 
 def relief_cells(sp):
     """The solid the maps hold, one cell an art pixel, no corner shared between cells. Each corner reads the depth texel up and right
-    of it (the last column and row clamped back in) where that texel is drawn, else its own cell's, and stands at
+    of it (the last column and row clamped back in) where that texel is drawn and no flat paint or light, else its own cell's, and stands at
     caster_point(corner, foot, north): the front sheet at the front north, the back sheet at the back one, never before it. A solid
     (sp.axis) stands as its level slices. -> (points (6, H W, 4, 3) world, uv (6, H W, 4, 2) the corner in texels from the sprite's
     bottom left), a quad a side (SIDES) as (low, high, low, high), its two triangles (0, 1, 2) and (2, 1, 3)."""
@@ -280,7 +280,7 @@ def relief_cells(sp):
     def corner(ox, oy):                  # -> (front point, back point, uv) of every cell's corner (ox, oy), gy up
         gx, gy = xs + ox, (H - 1 - ys) + oy
         col, row = np.minimum(gx, W - 1), H - 1 - np.minimum(gy, H - 1)
-        take = sp.drawn[row, col]
+        take = sp.drawn[row, col] & (sp.kind[row, col] != LOOK.kinds["FLAT"])    # what casts nothing lends no depth: a light's texel is empty
         if sp.axis is not None:
             take = take & (sp.level[row, col] == sp.level) & (sp.empty[row, col] == sp.empty) & ~sp.tall    # never across between a slice, an empty row and plain depth
         row, col = np.where(take, row, ys), np.where(take, col, xs)
@@ -699,6 +699,13 @@ def demo():
     plain = Sprite(np.full_like(solid_, 255), np.full_like(solid_, 128), solid_, body=solid_)
     whole = cast_map([Sprite(np.full_like(solid_, 255), np.full_like(solid_, 128), solid_)], L).R
     assert ((cast_map([plain], L).R > 0) != (whole > 0)).sum() < 0.04 * (whole > 0).sum()    # its row fins reach half a texel more
+    # a light beside solid paint (its texel is empty) lends it no depth: the paint casts as it does without the light
+    lamp = solid_.copy()
+    lamp[:, 8:] = 0
+    alone, L = np.full_like(solid_, 255), np.array([0.64, -0.3, 0.7071])
+    alone[:, 8:] = 0
+    count = lambda art: (cast_map([Sprite(art, np.full_like(solid_, 128), lamp)], L).R > 0).sum()
+    assert count(np.full_like(solid_, 255)) == count(alone) > 0, (count(np.full_like(solid_, 255)), count(alone))
     # self shadow: a taller box behind (north of) a lower one, sun from the south at 25 degrees: the lower top is
     # shaded s / tan(e) deep from its back edge, s the step. World px; a north of n draws n * NORTH_SCALE rows.
     low, deep, tall = 8, 16, 24                         # px: lower box 8 tall, 16 deep; the back one 24 tall, 16 deep
